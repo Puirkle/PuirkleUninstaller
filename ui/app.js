@@ -37,10 +37,13 @@ function fmtSize(b) {
   return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
 }
 
+/** Dates follow the interface language, not just the system locale ("2026-02-20" style per lang). */
+const LOCALE = { en: 'en-US', zh: 'zh-CN' };
+
 function fmtDate(d) {
   if (!d) return '';
   const dt = new Date(`${d}T00:00:00`);
-  return isNaN(dt) ? d : dt.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  return isNaN(dt) ? d : dt.toLocaleDateString(LOCALE[lang] || undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
 const daysAgo = (d) => (d ? (Date.now() - new Date(`${d}T00:00:00`).getTime()) / 86400000 : Infinity);
@@ -81,11 +84,11 @@ function renderFilters() {
   if (state.filter.drive && !drives.includes(state.filter.drive)) state.filter.drive = '';
   if (state.filter.user && state.filter.user !== SHARED && !users.includes(state.filter.user)) state.filter.user = '';
   const opt = (value, label, selected) => `<option value="${esc(value)}"${selected ? ' selected' : ''}>${esc(label)}</option>`;
-  $('#filter-drive').innerHTML = opt('', 'All drives', !state.filter.drive)
-    + drives.map((d) => opt(d, `Drive ${d}`, state.filter.drive === d)).join('');
-  $('#filter-user').innerHTML = opt('', 'All users', !state.filter.user)
+  $('#filter-drive').innerHTML = opt('', t('filter.allDrives'), !state.filter.drive)
+    + drives.map((d) => opt(d, t('filter.drive', { drive: d }), state.filter.drive === d)).join('');
+  $('#filter-user').innerHTML = opt('', t('filter.allUsers'), !state.filter.user)
     + users.map((u) => opt(u, u, state.filter.user === u)).join('')
-    + opt(SHARED, 'Shared (machine-wide)', state.filter.user === SHARED);
+    + opt(SHARED, t('filter.shared'), state.filter.user === SHARED);
   $('#filter-drive').classList.toggle('active', !!state.filter.drive);
   $('#filter-user').classList.toggle('active', !!state.filter.user);
 }
@@ -140,7 +143,7 @@ async function loadPrograms() {
     // found on the drives join as they arrive.
     state.programs = await invoke('list_programs', { includeStore: false, allUsers: state.allUsers });
   } catch (e) {
-    toast(`Could not read installed programs: ${e}`, 'error');
+    toast(t('toast.readFailed', { error: e }), 'error');
   }
   state.loading = false;
   if (state.selectedId && !state.programs.some((p) => p.id === state.selectedId) && !state.selectedId.startsWith('dir:')) state.selectedId = null;
@@ -179,7 +182,7 @@ async function discoverPrograms(gen) {
   try {
     found = await invoke('discover_programs');
   } catch (e) {
-    toast(`Couldn't search your drives: ${e}`, 'error');
+    toast(t('toast.driveSearchFailed', { error: e }), 'error');
   }
   if (gen !== state.loadGen) return; // a newer refresh replaced the list meanwhile
   state.discovering = false;
@@ -267,7 +270,7 @@ function sizeCell(p) {
   const estimate = p.sizeBytes == null ? '' : fmtSize(p.sizeBytes);
   // Measured nothing on disk (trust the installer), or never measured (system components).
   if (state.footprints.has(p.id) || p.systemComponent) return estimate;
-  return `<span class="measuring" title="Measuring the real size, including data folders…">${SPINNER}<span class="est">${estimate}</span></span>`;
+  return `<span class="measuring" title="${esc(t('size.measuring.title'))}">${SPINNER}<span class="est">${estimate}</span></span>`;
 }
 
 function renderStatus() {
@@ -275,8 +278,9 @@ function renderStatus() {
   const list = visiblePrograms();
   const total = list.reduce((s, p) => s + (sizeOf(p) || 0), 0);
   const measuring = state.programs.some((p) => !p.systemComponent && !state.footprints.has(p.id));
-  $('#statusbar').innerHTML = `${list.length} program${list.length === 1 ? '' : 's'}${total ? ` · ${fmtSize(total)} total` : ''}${
-    measuring ? ` · <span class="measuring">${SPINNER}measuring sizes…</span>` : ''}`;
+  const count = tn('status.programs', list.length);
+  $('#statusbar').innerHTML = `${count}${total ? t('status.total', { size: fmtSize(total) }) : ''}${
+    measuring ? t('status.measuring', { spinner: SPINNER }) : ''}`;
 }
 
 async function loadIcons() {
@@ -339,18 +343,18 @@ function renderList() {
   if (state.loading) {
     rows.innerHTML = Array.from({ length: 10 }, (_, i) =>
       `<div class="skeleton"><i></i><i style="width:${30 + ((i * 37) % 30)}%"></i></div>`).join('');
-    $('#statusbar').textContent = 'Reading installed programs…';
+    $('#statusbar').textContent = t('status.reading');
     return;
   }
   const list = visiblePrograms();
   if (!list.length && state.view === 'found' && state.discovering) {
-    rows.innerHTML = '<div class="empty"><div class="spinner" style="margin:0 auto 12px"></div><strong>Searching your drives</strong>Looking for programs Windows doesn\'t list on every drive…</div>';
+    rows.innerHTML = `<div class="empty"><div class="spinner" style="margin:0 auto 12px"></div>${t('list.searching')}</div>`;
   } else if (!list.length) {
     const filtered = state.filter.drive || state.filter.user;
-    rows.innerHTML = `<div class="empty"><strong>${state.search || filtered ? 'No matches' : 'Nothing here'}</strong>${
-      state.search ? `No program matches “${esc(state.search)}”.`
-        : filtered ? 'No programs here match the drive or user filter.'
-          : 'This list is empty.'}</div>`;
+    rows.innerHTML = `<div class="empty"><strong>${state.search || filtered ? t('list.noMatches') : t('list.nothing')}</strong>${
+      state.search ? t('list.noMatchFor', { query: esc(state.search) })
+        : filtered ? t('list.noFilterMatch')
+          : t('list.empty')}</div>`;
   } else {
     rows.innerHTML = list.map((p) => `
       <div class="row${p.id === state.selectedId ? ' sel' : ''}" data-id="${esc(p.id)}">
@@ -373,16 +377,16 @@ function rowTag(p) {
   if (p.kind === 'win32' && p.scope === 'user') {
     // In all-users mode, name the account(s) instead of a generic USER tag.
     if (state.allUsers && p.users && p.users.length) {
-      const label = p.users.length > 1 ? `${p.users.length} users` : p.users[0];
-      return `<em class="tag" title="Installed for: ${esc(p.users.join(', '))}">${esc(label)}</em>`;
+      const label = p.users.length > 1 ? t('tag.users', { count: p.users.length }) : p.users[0];
+      return `<em class="tag" title="${esc(t('tag.users.title', { users: p.users.join(', ') }))}">${esc(label)}</em>`;
     }
-    return '<em class="tag" title="Installed for the current user only">USER</em>';
+    return `<em class="tag" title="${esc(t('tag.user.title'))}">${esc(t('tag.user'))}</em>`;
   }
   if (p.kind !== 'portable') return '';
-  const steam = (p.arch || '').startsWith('Steam library') ? '<em class="tag" title="In a Steam library">STEAM</em>' : '';
-  const leftover = isLeftover(p) ? '<em class="tag tag-warn" title="The program itself is gone; only its folder and data are left">LEFTOVER</em>' : '';
-  const exe = isSingleFile(p) ? '<em class="tag" title="A portable app that is a single .exe file">EXE</em>' : '';
-  return `<em class="tag" title="Found on drive ${esc(driveOf(p))}; not registered with Windows">${esc(driveOf(p))}</em>${steam}${exe}${leftover}`;
+  const steam = isSteam(p) ? `<em class="tag" title="${esc(t('tag.steam.title'))}">${esc(t('tag.steam'))}</em>` : '';
+  const leftover = isLeftover(p) ? `<em class="tag tag-warn" title="${esc(t('tag.leftover.title'))}">${esc(t('tag.leftover'))}</em>` : '';
+  const exe = isSingleFile(p) ? `<em class="tag" title="${esc(t('tag.exe.title'))}">${esc(t('tag.exe'))}</em>` : '';
+  return `<em class="tag" title="${esc(t('tag.drive.title', { drive: driveOf(p) }))}">${esc(driveOf(p))}</em>${steam}${exe}${leftover}`;
 }
 
 function selected() {
@@ -415,20 +419,46 @@ function usageHtml(p) {
       <span class="usage-size">${fmtSize(f.sizeBytes)}</span>
     </a>`).join('');
   return `
-    <div class="d-section">Disk usage</div>
+    <div class="d-section">${esc(t('d.usage'))}</div>
     <div class="usage">
       <div class="usage-bar">
         <span class="program" style="width:${(fp.programBytes / total) * 100}%"></span>
         <span class="data" style="width:${(fp.dataBytes / total) * 100}%"></span>
       </div>
       <div class="usage-legend">
-        <span><i class="dot program"></i>Program ${fmtSize(fp.programBytes) || '0 B'}</span>
-        <span><i class="dot data"></i>Data ${fmtSize(fp.dataBytes) || '0 B'}</span>
+        <span><i class="dot program"></i>${esc(t('d.usage.program', { size: fmtSize(fp.programBytes) || '0 B' }))}</span>
+        <span><i class="dot data"></i>${esc(t('d.usage.data', { size: fmtSize(fp.dataBytes) || '0 B' }))}</span>
       </div>
       ${rows}
-      ${fp.uncertainBytes ? `<p class="usage-note"><i class="dot maybe"></i>${fmtSize(fp.uncertainBytes)} more in folders that may belong to it (not counted).</p>` : ''}
+      ${fp.uncertainBytes ? `<p class="usage-note"><i class="dot maybe"></i>${esc(t('d.usage.uncertain', { size: fmtSize(fp.uncertainBytes) }))}</p>` : ''}
     </div>`;
 }
+
+/**
+ * The backend puts a fixed English label in `arch` for programs it finds on disk ("Steam library",
+ * "Leftover folder", …) and those labels are also what the UI matches on, so they stay in English
+ * on the wire and are translated for display only.
+ */
+const ARCH_LABELS = {
+  'Portable app': 'arch.portableApp',
+  'Leftover folder': 'arch.leftoverFolder',
+  'Leftover': 'arch.leftover',
+  'leftover': 'arch.leftover',
+  'Ren\'Py game': 'arch.renpyGame',
+  'Steam library': 'arch.steamLibrary',
+};
+
+/** "Steam library · leftover" -> translated text; unknown parts pass through unchanged. */
+function archLabel(arch) {
+  if (!arch) return '';
+  return arch
+    .split(' · ')
+    .map((part) => (ARCH_LABELS[part] ? t(ARCH_LABELS[part]) : part))
+    .join(' · ');
+}
+
+/** True if the program sits in a Steam library (the backend's own marker). */
+const isSteam = (p) => (p.arch || '').startsWith('Steam library');
 
 function renderDetails() {
   const el = $('#details');
@@ -437,54 +467,54 @@ function renderDetails() {
   if (!p) {
     el.className = 'details blank';
     el.innerHTML = `<div><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9h18M8 14h8"/></svg>
-      <div>Select a program to see its details.</div></div>`;
+      <div>${esc(t('list.selectPrompt'))}</div></div>`;
     return;
   }
   el.className = 'details';
   const portable = p.kind === 'portable';
-  const type = p.kind === 'store' ? 'Microsoft Store app'
-    : portable ? `Not registered with Windows${p.arch ? ` · ${p.arch}` : ''}`
-    : `${p.productCode ? 'Windows Installer (MSI)' : 'Desktop app'}${p.arch ? ` · ${p.arch}` : ''}`;
+  const arch = archLabel(p.arch);
+  const type = p.kind === 'store' ? t('type.store')
+    : portable ? t(arch ? 'type.portable.arch' : 'type.portable', { arch })
+    : t(p.productCode ? (arch ? 'type.msi.arch' : 'type.msi') : (arch ? 'type.desktop.arch' : 'type.desktop'), { arch });
   // A program found on disk may still ship its own uninstaller; then it gets both buttons.
   const actions = portable && !p.uninstallString
-    ? `<button class="btn danger" data-act="force" ${state.busy ? 'disabled' : ''} title="Delete its folder and leftovers after you review them">
-        <svg viewBox="0 0 24 24"><path d="M13 3L5 13h6l-1 8 8-10h-6z"/></svg>Force Removal</button>
+    ? `<button class="btn danger" data-act="force" ${state.busy ? 'disabled' : ''} title="${esc(t('act.forcePortable.title'))}">
+        <svg viewBox="0 0 24 24"><path d="M13 3L5 13h6l-1 8 8-10h-6z"/></svg>${esc(t('act.force'))}</button>
       <button class="btn ghost" data-act="open-folder">
-        <svg viewBox="0 0 24 24"><path d="M3.5 7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>Open folder</button>`
+        <svg viewBox="0 0 24 24"><path d="M3.5 7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>${esc(t('act.openFolder'))}</button>`
     : `<button class="btn primary" data-act="uninstall" ${state.busy ? 'disabled' : ''}>
-        <svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>Uninstall</button>
-      <button class="btn danger-ghost" data-act="force" ${state.busy ? 'disabled' : ''} title="Remove everything without running the program's own uninstaller">
-        <svg viewBox="0 0 24 24"><path d="M13 3L5 13h6l-1 8 8-10h-6z"/></svg>Force Removal</button>`;
+        <svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>${esc(t('act.uninstall'))}</button>
+      <button class="btn danger-ghost" data-act="force" ${state.busy ? 'disabled' : ''} title="${esc(t('act.force.title'))}">
+        <svg viewBox="0 0 24 24"><path d="M13 3L5 13h6l-1 8 8-10h-6z"/></svg>${esc(t('act.force'))}</button>`;
+  const steam = isSteam(p);
   const note = portable && isLeftover(p)
-    ? `<div class="note">Leftover on drive ${esc(driveOf(p))} — the program's files are gone, but its folder is still here${
-        (p.arch || '').startsWith('Steam library') ? ' in your Steam library (often saves, logs or workshop downloads after an uninstall or a Windows reinstall)' : ''}. Remove deletes it after you review it.</div>`
+    ? `<div class="note">${esc(t(steam ? 'note.leftover.steam' : 'note.leftover', { drive: driveOf(p) }))}</div>`
     : portable && isSingleFile(p)
-    ? `<div class="note">A portable app: this single .exe is the whole program, so there's no uninstaller. Force Removal deletes the file and any settings it left behind, after you review them.</div>`
+    ? `<div class="note">${esc(t('note.singleExe'))}</div>`
     : portable && p.uninstallString
-    ? `<div class="note">Found on drive ${esc(driveOf(p))}. It isn't in Windows' list of installed programs, but it has its own uninstaller: Uninstall runs it, then looks for leftovers. If that doesn't work, use Force Removal.</div>`
+    ? `<div class="note">${esc(t('note.portableHasUninstaller', { drive: driveOf(p) }))}</div>`
     : portable
-    ? `<div class="note">Found on drive ${esc(driveOf(p))}. It isn't in Windows' list of installed programs and has no uninstaller. Force Removal deletes its folder and any leftovers you approve.${
-        (p.arch || '').startsWith('Steam library') ? ' Uninstalling it from Steam also works; Force Removal also deletes Steam\'s install record.' : ''}</div>`
-    : p.kind === 'win32' && !p.uninstallString && !p.productCode ? '<div class="note">No uninstaller is registered for this program. Use Force Removal to remove its files and registry entries.</div>' : '';
-  const prop = (label, value, cls = '') => (value ? `<dt>${label}</dt><dd class="${cls}">${value}</dd>` : '');
+    ? `<div class="note">${esc(t('note.portableNoUninstaller', { drive: driveOf(p) }))}${steam ? esc(t('note.portableSteam')) : ''}</div>`
+    : p.kind === 'win32' && !p.uninstallString && !p.productCode ? `<div class="note">${esc(t('note.noUninstaller'))}</div>` : '';
+  const prop = (label, value, cls = '') => (value ? `<dt>${esc(label)}</dt><dd class="${cls}">${value}</dd>` : '');
   const cmd = p.uninstallString || (p.productCode ? `msiexec /x ${p.productCode}` : '');
   const fp = state.footprints.get(p.id);
-  const size = !state.footprints.has(p.id) ? `<span class="measuring">${SPINNER}Measuring…</span>` : fmtSize(sizeOf(p));
+  const size = !state.footprints.has(p.id) ? `<span class="measuring">${SPINNER}${esc(t('d.measuring'))}</span>` : fmtSize(sizeOf(p));
   el.innerHTML = `
-    <div class="d-head">${iconHtml(p, true)}<div><h2>${esc(p.name)}</h2><p>${esc(p.publisher || 'Unknown publisher')}</p></div></div>
+    <div class="d-head">${iconHtml(p, true)}<div><h2>${esc(p.name)}</h2><p>${esc(p.publisher || t('d.unknownPublisher'))}</p></div></div>
     <div class="d-actions">${actions}</div>
     <dl class="d-props">
-      ${prop('Version', esc(p.version))}
-      ${prop('Size', size)}
-      ${prop('Reported', fp && fp.totalBytes > 0 && p.sizeBytes != null ?`<span class="muted" title="Size the installer registered; excludes data created later">${fmtSize(p.sizeBytes)} by the installer</span>` : '')}
-      ${prop('Installed', esc(fmtDate(p.installDate)))}
-      ${prop('Type', esc(type))}
-      ${portable ? '' : prop('Scope', p.scope === 'user' ? 'Per user' : 'All users (machine-wide)')}
-      ${p.users && p.users.length ? prop('Account', esc(p.users.join(', '))) : ''}
-      ${prop('Location', p.installLocation ? `<a data-act="open-folder">${esc(p.installLocation)}</a>` : '')}
-      ${prop('Registry', p.registryKey ? `<a data-act="open-reg">${esc(p.registryKey)}</a>` : '')}
-      ${prop('Package', esc(p.packageFullName), 'mono')}
-      ${prop('Uninstaller', esc(cmd), 'mono')}
+      ${prop(t('d.version'), esc(p.version))}
+      ${prop(t('d.size'), size)}
+      ${prop(t('d.reported'), fp && fp.totalBytes > 0 && p.sizeBytes != null ? `<span class="muted" title="${esc(t('d.reported.title'))}">${esc(t('d.reported.value', { size: fmtSize(p.sizeBytes) }))}</span>` : '')}
+      ${prop(t('d.installed'), esc(fmtDate(p.installDate)))}
+      ${prop(t('d.type'), esc(type))}
+      ${portable ? '' : prop(t('d.scope'), esc(p.scope === 'user' ? t('d.scope.user') : t('d.scope.machine')))}
+      ${p.users && p.users.length ? prop(t('d.account'), esc(p.users.join(', '))) : ''}
+      ${prop(t('d.location'), p.installLocation ? `<a data-act="open-folder">${esc(p.installLocation)}</a>` : '')}
+      ${prop(t('d.registry'), p.registryKey ? `<a data-act="open-reg">${esc(p.registryKey)}</a>` : '')}
+      ${prop(t('d.package'), esc(p.packageFullName), 'mono')}
+      ${prop(t('d.uninstaller'), esc(cmd), 'mono')}
     </dl>
     ${note}
     ${usageHtml(p)}
@@ -495,24 +525,24 @@ function renderAdmin() {
   const el = $('#admin');
   if (state.safeMode) {
     el.className = 'admin safe';
-    el.innerHTML = `<strong>You're in Safe Mode</strong>Self-protected programs (like antivirus) can be force-removed now. When you're done, restart back to normal Windows.
-      <button class="btn ghost small" id="btn-normal">Restart to normal Windows</button>`;
+    el.innerHTML = `<strong>${esc(t('admin.safe.title'))}</strong>${esc(t('admin.safe.body'))}
+      <button class="btn ghost small" id="btn-normal">${esc(t('admin.safe.btn'))}</button>`;
     $('#btn-normal').addEventListener('click', restartNormal);
   } else if (state.elevated) {
     el.className = 'admin yes';
-    el.textContent = 'Running as administrator';
+    el.textContent = t('admin.yes');
   } else {
     el.className = 'admin no';
-    el.innerHTML = `<strong>Limited mode</strong>Some leftovers in system locations can't be removed without administrator rights.
-      <button class="btn ghost small" id="btn-elevate">Restart as administrator</button>`;
+    el.innerHTML = `<strong>${esc(t('admin.limited.title'))}</strong>${esc(t('admin.limited.body'))}
+      <button class="btn ghost small" id="btn-elevate">${esc(t('admin.limited.btn'))}</button>`;
   }
 }
 
 async function restartNormal() {
   const r = await dialog({
-    title: 'Restart to normal Windows?',
-    body: '<p>Your PC will restart and start normally (not in Safe Mode). Save any open work first.</p>',
-    actions: [{ label: 'Not now' }, { label: 'Restart now', cls: 'danger', value: 'go' }],
+    title: t('dlg.restartNormal.title'),
+    body: t('dlg.restartNormal.body'),
+    actions: [{ label: t('dlg.notNow') }, { label: t('dlg.restartNow'), cls: 'danger', value: 'go' }],
     focus: 0,
   });
   if (r.value === 'go') invoke('restart_normal').catch((e) => toast(String(e), 'error'));
@@ -521,11 +551,9 @@ async function restartNormal() {
 /** Offers to restart into Safe Mode, where self-protection is off and Force Removal works. */
 async function offerSafeMode(name) {
   const r = await dialog({
-    title: `Remove ${name} in Safe Mode`,
-    body: `<p>${esc(name)} protects itself while Windows is running normally, so it can't be fully removed now. In <strong>Safe Mode</strong> its protection doesn't load, and Force Removal can delete it.</p>
-      <p>PuirkleUninstaller can restart your PC straight into Safe Mode. When it comes back up, open PuirkleUninstaller again and use Force Removal — then restart to normal Windows.</p>
-      <p class="warn">If your system drive is encrypted with BitLocker, have your recovery key ready before you restart.</p>`,
-    actions: [{ label: 'Cancel' }, { label: 'Restart into Safe Mode', cls: 'danger', value: 'go' }],
+    title: t('safe.title', { name }),
+    body: t('safe.body', { name: esc(name) }),
+    actions: [{ label: t('dlg.cancel') }, { label: t('safe.go'), cls: 'danger', value: 'go' }],
     focus: 0,
   });
   if (r.value === 'go') invoke('restart_into_safe_mode').catch((e) => toast(String(e), 'error'));
@@ -605,29 +633,29 @@ async function uninstall(p) {
   if (!(await stubbornGate(p))) return;
   const isStore = p.kind === 'store';
   const r = await dialog({
-    title: `Uninstall ${p.name}?`,
-    subtitle: isStore ? 'The app and its data will be removed for your account.' : 'PuirkleUninstaller runs the program\'s own uninstaller, then looks for anything it left behind.',
+    title: t('un.title', { name: p.name }),
+    subtitle: isStore ? t('un.portableData') : t('un.subtitle'),
     checks: [
-      ...(isStore ? [] : [{ id: 'quiet', label: 'Quiet mode', hint: 'Skip the uninstaller\'s prompts when it supports it.', checked: false }]),
-      { id: 'scan', label: 'Scan for leftovers afterwards', hint: 'Files, folders, registry entries, services and scheduled tasks.', checked: true },
+      ...(isStore ? [] : [{ id: 'quiet', label: t('un.quiet'), hint: t('un.quiet.hint'), checked: false }]),
+      { id: 'scan', label: t('un.scan'), hint: t('un.scan.hint'), checked: true },
     ],
-    actions: [{ label: 'Cancel' }, { label: 'Uninstall', cls: 'primary', value: 'go' }],
+    actions: [{ label: t('dlg.cancel') }, { label: t('un.go'), cls: 'primary', value: 'go' }],
   });
   if (r.value !== 'go') return;
 
   setBusy(true);
   try {
-    showProgress(`Uninstalling ${p.name}`, isStore ? 'Removing the app package…' : 'Complete the steps in the uninstaller window. PuirkleUninstaller waits until it closes.',
-      isStore ? null : { label: 'Stop waiting', onClick: () => invoke('stop_waiting') });
+    showProgress(t('un.progress.title', { name: p.name }), isStore ? t('un.progress.store') : t('un.progress'),
+      isStore ? null : { label: t('un.stopWaiting'), onClick: () => invoke('stop_waiting') });
     let outcome;
     try {
       outcome = await invoke('run_uninstaller', { program: p, quiet: !!r.values.quiet });
     } catch (e) {
       hideProgress();
       const f = await dialog({
-        title: 'The uninstaller could not run',
-        body: `<div class="pre">${esc(e)}</div><p style="margin-top:12px">Force Removal skips the program's uninstaller and removes its files and registry entries directly.</p>`,
-        actions: [{ label: 'Close' }, { label: 'Force Removal', cls: 'danger', value: 'force' }],
+        title: t('un.failed.title'),
+        body: t('un.failed.body', { error: esc(e) }),
+        actions: [{ label: t('dlg.close') }, { label: t('act.force'), cls: 'danger', value: 'force' }],
       });
       if (f.value === 'force') await forceRemove(p, true);
       return;
@@ -636,9 +664,9 @@ async function uninstall(p) {
 
     if (outcome.stillInstalled) {
       const f = await dialog({
-        title: `${p.name} is still installed`,
-        body: `<p>${esc(outcome.message)}</p><p>If the uninstaller is broken, Force Removal can remove the program instead.</p>`,
-        actions: [{ label: 'Close' }, { label: 'Scan for leftovers', value: 'scan' }, { label: 'Force Removal', cls: 'danger', value: 'force' }],
+        title: t('un.still.title', { name: p.name }),
+        body: t('un.still.body', { message: esc(outcome.message) }),
+        actions: [{ label: t('dlg.close') }, { label: t('un.still.scan'), value: 'scan' }, { label: t('act.force'), cls: 'danger', value: 'force' }],
       });
       if (f.value === 'force') await forceRemove(p, true);
       else if (f.value === 'scan') await scanAndClean(p, false);
@@ -664,20 +692,19 @@ async function stubbornGate(p) {
   // In Safe Mode self-protection isn't loaded, so removal works: let it through with a note.
   if (state.safeMode) {
     const r = await dialog({
-      title: `Remove ${p.name} in Safe Mode`,
-      body: `<p>You're in Safe Mode, so ${esc(p.vendor || p.name)}'s self-protection isn't running. Uninstall or Force Removal can remove it now.</p>`,
-      actions: [{ label: 'Cancel' }, { label: 'Continue', cls: 'danger', value: 'go' }],
+      title: t('stub.safeMode.title', { name: p.name }),
+      body: t('stub.safeMode.body', { name: esc(p.name), vendor: esc(p.vendor || p.name) }),
+      actions: [{ label: t('dlg.cancel') }, { label: t('stub.safeMode.continue'), cls: 'danger', value: 'go' }],
     });
     return r.value === 'go';
   }
-  const actions = [{ label: 'Cancel' }];
-  if (info.removerUrl) actions.push({ label: `Open ${info.vendor} tool`, value: 'remover' });
-  actions.push({ label: 'Restart into Safe Mode', value: 'safe' });
-  actions.push({ label: 'Try anyway', cls: 'danger', value: 'go' });
+  const actions = [{ label: t('dlg.cancel') }];
+  if (info.removerUrl) actions.push({ label: t('stub.openTool', { vendor: info.vendor }), value: 'remover' });
+  actions.push({ label: t('safe.go'), value: 'safe' });
+  actions.push({ label: t('stub.tryAnyway'), cls: 'danger', value: 'go' });
   const r = await dialog({
-    title: `${p.name} protects itself`,
-    body: `<p>${esc(info.note)}</p>
-      <p style="margin-top:10px">The reliable way is <strong>Safe Mode</strong>, where its protection doesn't load — PuirkleUninstaller can restart you straight into it. Or use the vendor's own tool. You can still try a normal uninstall.</p>`,
+    title: t('stub.title', { name: p.name }),
+    body: t('stub.body', { note: esc(info.note) }),
     actions,
   });
   if (r.value === 'remover') {
@@ -696,27 +723,24 @@ async function forceRemove(p, skipConfirm = false) {
   if (!skipConfirm && p.kind !== 'portable' && !(await stubbornGate(p))) return;
   if (!skipConfirm && p.kind === 'portable') {
     const r = await dialog({
-      title: `Force removal of ${p.name}`,
-      body: `<p>This program isn't registered with Windows, so there's no uninstaller to run. PuirkleUninstaller closes it, then lists its folder and anything else it left on your PC.</p>
-        <div class="pre">${esc(p.installLocation)}</div>
-        <p style="margin-top:10px">You'll review everything before anything is deleted.</p>`,
-      actions: [{ label: 'Cancel' }, { label: 'Scan', cls: 'danger', value: 'go' }],
+      title: t('force.title', { name: p.name }),
+      body: t('force.portable.body', { path: esc(p.installLocation) }),
+      actions: [{ label: t('dlg.cancel') }, { label: t('force.scan'), cls: 'danger', value: 'go' }],
     });
     if (r.value !== 'go') return;
   } else if (!skipConfirm) {
     const r = await dialog({
-      title: `Force removal of ${p.name}`,
-      body: `<p>Force Removal doesn't run the program's uninstaller. It closes the program, then finds and deletes its files, folders, registry entries, services and scheduled tasks.</p>
-        <p>Use it when the regular uninstaller is missing, broken or refuses to run. You'll review everything before anything is deleted.</p>`,
-      actions: [{ label: 'Cancel' }, { label: 'Scan', cls: 'danger', value: 'go' }],
+      title: t('force.title', { name: p.name }),
+      body: t('force.body'),
+      actions: [{ label: t('dlg.cancel') }, { label: t('force.scan'), cls: 'danger', value: 'go' }],
     });
     if (r.value !== 'go') return;
   }
   setBusy(true);
   try {
-    showProgress('Preparing force removal', 'Closing running processes and stopping services…');
+    showProgress(t('force.preparing'), t('force.preparing.body'));
     const actions = await invoke('prepare_force_removal', { program: p }).catch(() => []);
-    if (actions.length) toast(actions.slice(0, 3).join(' · ') + (actions.length > 3 ? ` (+${actions.length - 3} more)` : ''));
+    if (actions.length) toast(actions.slice(0, 3).join(' · ') + (actions.length > 3 ? t('force.more', { count: actions.length - 3 }) : ''));
     await scanAndClean(p, true);
   } finally {
     setBusy(false);
@@ -725,34 +749,34 @@ async function forceRemove(p, skipConfirm = false) {
 }
 
 async function scanAndClean(p, force) {
-  showProgress('Scanning for leftovers', 'Checking folders, shortcuts, the registry, services and scheduled tasks…');
+  showProgress(t('scan.title'), t('scan.body'));
   let items;
   try {
     items = await invoke('scan_leftovers', { program: p, force });
   } catch (e) {
     hideProgress();
-    toast(`Scan failed: ${e}`, 'error');
+    toast(t('scan.failed', { error: e }), 'error');
     return;
   }
   hideProgress();
   if (!items.length) {
     await dialog({
-      title: 'No leftovers found',
-      body: `<p>${esc(p.name)} left nothing behind that PuirkleUninstaller could detect.</p>`,
-      actions: [{ label: 'Done', cls: 'primary' }],
+      title: t('scan.none.title'),
+      body: t('scan.none.body', { name: esc(p.name) }),
+      actions: [{ label: t('dlg.done'), cls: 'primary' }],
     });
     return;
   }
   const choice = await leftoversDialog(p, items, force);
   if (!choice || !choice.items.length) return;
 
-  showProgress('Removing leftovers', `Deleting ${choice.items.length} item${choice.items.length === 1 ? '' : 's'}. Registry entries are backed up first.`);
+  showProgress(t('clean.title'), tn('clean.body', choice.items.length));
   let report;
   try {
     report = await invoke('delete_leftovers', { items: choice.items, recycle: choice.recycle, programName: p.name });
   } catch (e) {
     hideProgress();
-    toast(`Removal failed: ${e}`, 'error');
+    toast(t('clean.failed', { error: e }), 'error');
     return;
   }
   hideProgress();
@@ -773,34 +797,34 @@ const KIND_ICONS = {
 };
 
 const GROUPS = [
-  { title: 'Files & folders', kinds: ['folder', 'file'] },
-  { title: 'Shortcuts', kinds: ['shortcut'] },
-  { title: 'Registry', kinds: ['regkey', 'regvalue'] },
-  { title: 'Services & scheduled tasks', kinds: ['service', 'task'] },
+  { key: 'lo.group.files', kinds: ['folder', 'file'] },
+  { key: 'lo.group.shortcuts', kinds: ['shortcut'] },
+  { key: 'lo.group.registry', kinds: ['regkey', 'regvalue'] },
+  { key: 'lo.group.services', kinds: ['service', 'task'] },
 ];
 
-/** Leftover kinds that can be opened for a look before deciding, with the button's tooltip. */
+/** Leftover kinds that can be opened for a look before deciding, with the button's tooltip key. */
 const OPENABLE = {
-  folder: 'Open this folder in Explorer',
-  file: 'Show this file in Explorer',
-  shortcut: 'Show this shortcut in Explorer',
-  task: 'Show this task file in Explorer',
-  regkey: 'Open this key in Registry Editor',
-  regvalue: 'Open this key in Registry Editor',
+  folder: 'lo.open.folder',
+  file: 'lo.open.file',
+  shortcut: 'lo.open.shortcut',
+  task: 'lo.open.task',
+  regkey: 'lo.open.reg',
+  regvalue: 'lo.open.reg',
 };
 const ICON_OPEN = '<svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-8.5 8.5"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>';
 
-const BADGE = { high: 'Safe', medium: 'Check', low: 'Shared?' };
+const BADGE = { high: 'lo.badge.high', medium: 'lo.badge.medium', low: 'lo.badge.low' };
 const BADGE_TIP = {
-  high: 'Clearly belongs to this program',
-  medium: 'Probably belongs to this program; check before deleting',
-  low: 'Might be shared with another program',
+  high: 'lo.badge.high.tip',
+  medium: 'lo.badge.medium.tip',
+  low: 'lo.badge.low.tip',
 };
 
 function displayPath(it) {
   if (it.kind === 'regvalue') return `${it.path}  →  ${it.valueName}`;
-  if (it.kind === 'task') return `Task ${it.name}`;
-  if (it.kind === 'service') return `Service “${it.name}”  ·  ${it.path}`;
+  if (it.kind === 'task') return t('lo.task', { name: it.name });
+  if (it.kind === 'service') return t('lo.service', { name: it.name, path: it.path });
   return it.path;
 }
 
@@ -826,10 +850,10 @@ function leftoversDialog(p, items, force) {
     const list = items.filter((i) => g.kinds.includes(i.kind));
     if (!list.length) return '';
     return `<section class="lo-group" data-group="${gi}">
-      <h4><input type="checkbox" data-group-check="${gi}">${g.title} <span>${list.length}</span></h4>
+      <h4><input type="checkbox" data-group-check="${gi}">${esc(t(g.key))} <span>${list.length}</span></h4>
       ${reviewRows(list).map((row) => {
         const it = row[0];
-        const label = row.length > 1 ? `${it.path}  →  ${row.length} values` : displayPath(it);
+        const label = row.length > 1 ? `${it.path}  →  ${t('lo.values', { count: row.length })}` : displayPath(it);
         const tip = row.length > 1 ? row.map((r) => r.valueName).slice(0, 40).join('\n') + (row.length > 40 ? '\n…' : '') : label;
         rows.push(row);
         return `
@@ -838,8 +862,8 @@ function leftoversDialog(p, items, force) {
           ${KIND_ICONS[it.kind] || ''}
           <span class="lo-path"><bdi>${esc(label)}</bdi></span>
           <span class="lo-size">${it.sizeBytes ? fmtSize(it.sizeBytes) : ''}</span>
-          <span class="badge ${it.confidence}" title="${BADGE_TIP[it.confidence]}">${BADGE[it.confidence]}</span>
-          ${OPENABLE[it.kind] ? `<button class="icon-btn lo-open" data-open-row="${rows.length - 1}" title="${OPENABLE[it.kind]}">${ICON_OPEN}</button>` : '<span></span>'}
+          <span class="badge ${it.confidence}" title="${esc(t(BADGE_TIP[it.confidence]))}">${esc(t(BADGE[it.confidence]))}</span>
+          ${OPENABLE[it.kind] ? `<button class="icon-btn lo-open" data-open-row="${rows.length - 1}" title="${esc(t(OPENABLE[it.kind]))}">${ICON_OPEN}</button>` : '<span></span>'}
           <span class="lo-reason">${esc(it.reason)}</span>
         </label>`;
       }).join('')}
@@ -848,23 +872,23 @@ function leftoversDialog(p, items, force) {
 
   const html = `
     <div class="modal-head">
-      <h3>${force ? 'Force removal' : 'Leftovers'} · ${esc(p.name)}</h3>
-      <p>Found ${items.length} item${items.length === 1 ? '' : 's'}${totalSize ? ` taking ${fmtSize(totalSize)}` : ''}. Items marked Safe are selected; review the rest before removing them.</p>
+      <h3>${esc(t(force ? 'lo.title.force' : 'lo.title.leftovers'))} · ${esc(p.name)}</h3>
+      <p>${esc(tn('lo.found', items.length, { taking: totalSize ? t('lo.taking', { size: fmtSize(totalSize) }) : '' }))}</p>
     </div>
     <div class="lo-tools">
-      Select:
-      <button class="chip" data-select="high">Safe only</button>
-      <button class="chip" data-select="all">All</button>
-      <button class="chip" data-select="none">None</button>
-      <span class="legend"><span class="badge high">Safe</span><span class="badge medium">Check</span><span class="badge low">Shared?</span></span>
+      ${esc(t('lo.select'))}
+      <button class="chip" data-select="high">${esc(t('lo.select.safe'))}</button>
+      <button class="chip" data-select="all">${esc(t('lo.select.all'))}</button>
+      <button class="chip" data-select="none">${esc(t('lo.select.none'))}</button>
+      <span class="legend"><span class="badge high">${esc(t('lo.badge.high'))}</span><span class="badge medium">${esc(t('lo.badge.medium'))}</span><span class="badge low">${esc(t('lo.badge.low'))}</span></span>
     </div>
     <div class="lo-body">${groupsHtml}</div>
     <div class="modal-foot">
-      <label class="check" style="padding:0"><input type="checkbox" id="lo-recycle" checked><span>Move files to the Recycle Bin</span></label>
+      <label class="check" style="padding:0"><input type="checkbox" id="lo-recycle" checked><span>${esc(t('lo.recycle'))}</span></label>
       <span class="spacer"></span>
       <span class="lo-summary" id="lo-summary"></span>
-      <button class="btn ghost" data-lo="cancel">Cancel</button>
-      <button class="btn danger" data-lo="remove">Remove selected</button>
+      <button class="btn ghost" data-lo="cancel">${esc(t('dlg.cancel'))}</button>
+      <button class="btn danger" data-lo="remove">${esc(t('lo.remove'))}</button>
     </div>`;
   const promise = openModal(html, { wide: true, cancelValue: null });
 
@@ -886,7 +910,7 @@ function leftoversDialog(p, items, force) {
     });
     const sel = items.filter((i) => checked.has(i.id));
     const size = sel.reduce((s, i) => s + (i.sizeBytes || 0), 0);
-    $('#lo-summary', ov).textContent = `${sel.length} selected${size ? ` · ${fmtSize(size)}` : ''}`;
+    $('#lo-summary', ov).textContent = size ? t('lo.selected.size', { count: sel.length, size: fmtSize(size) }) : t('lo.selected', { count: sel.length });
     $('[data-lo="remove"]', ov).disabled = sel.length === 0;
   };
 
@@ -931,23 +955,23 @@ async function showReport(report, items, recycle) {
   const pending = report.results.filter((r) => r.pendingReboot);
   const failList = failed.map((r) => {
     const it = byId.get(r.id);
-    return `<div><code>${esc(it ? displayPath(it) : r.id)}</code><br>${esc(r.message || 'Failed')}</div>`;
+    return `<div><code>${esc(it ? displayPath(it) : r.id)}</code><br>${esc(r.message || t('rep.failDefault'))}</div>`;
   }).join('');
   const body = `
     <div class="stat-row">
-      <div class="stat"><b>${ok.length}</b><span>removed</span></div>
-      <div class="stat"><b>${fmtSize(report.freedBytes) || '0 B'}</b><span>${recycle ? 'moved to Recycle Bin' : 'freed'}</span></div>
-      <div class="stat"><b>${failed.length}</b><span>failed</span></div>
+      <div class="stat"><b>${ok.length}</b><span>${esc(t('rep.removed'))}</span></div>
+      <div class="stat"><b>${fmtSize(report.freedBytes) || '0 B'}</b><span>${esc(t(recycle ? 'rep.recycled' : 'rep.freed'))}</span></div>
+      <div class="stat"><b>${failed.length}</b><span>${esc(t('rep.failed'))}</span></div>
     </div>
-    ${pending.length ? `<p>${pending.length} item${pending.length === 1 ? ' is' : 's are'} in use and will be deleted when Windows restarts.</p>` : ''}
-    ${report.closedProcesses.length ? `<p>Closed ${report.closedProcesses.length} running process${report.closedProcesses.length === 1 ? '' : 'es'} first.</p>` : ''}
-    ${report.sessionId ? '<p>Everything removed was backed up. Use Undo now, or later from Backups &amp; Restore in the sidebar.</p>' : ''}
+    ${pending.length ? `<p>${esc(tn('rep.pending', pending.length))}</p>` : ''}
+    ${report.closedProcesses.length ? `<p>${esc(tn('rep.closed', report.closedProcesses.length))}</p>` : ''}
+    ${report.sessionId ? `<p>${t('rep.backedUp')}</p>` : ''}
     ${failed.length ? `<div class="result-list">${failList}</div>` : ''}
-    ${failed.length && !state.elevated ? '<p style="margin-top:12px">Restarting as administrator usually fixes "Access denied" errors.</p>' : ''}`;
+    ${failed.length && !state.elevated ? `<p style="margin-top:12px">${esc(t('rep.adminHint'))}</p>` : ''}`;
   const actions = [];
-  if (report.sessionId) actions.push({ label: 'Undo', value: 'undo' });
-  actions.push({ label: 'Done', cls: 'primary', value: 'done' });
-  const r = await dialog({ title: failed.length ? 'Cleanup finished with some errors' : 'Cleanup complete', body, actions });
+  if (report.sessionId) actions.push({ label: t('rep.undo'), value: 'undo' });
+  actions.push({ label: t('dlg.done'), cls: 'primary', value: 'done' });
+  const r = await dialog({ title: t(failed.length ? 'rep.title.errors' : 'rep.title.ok'), body, actions });
   if (r.value === 'undo') await restoreSession(report.sessionId);
 }
 
@@ -956,10 +980,10 @@ async function showReport(report, items, recycle) {
 
 function sessionSummary(s) {
   const parts = [];
-  if (s.registryCount) parts.push(`${s.registryCount} registry entr${s.registryCount === 1 ? 'y' : 'ies'}`);
-  if (s.taskCount) parts.push(`${s.taskCount} scheduled task${s.taskCount === 1 ? '' : 's'}`);
-  if (s.fileCount) parts.push(`${s.fileCount} item${s.fileCount === 1 ? '' : 's'} in the Recycle Bin`);
-  return parts.join(' · ') || 'Nothing to restore';
+  if (s.registryCount) parts.push(tn('bk.registry', s.registryCount));
+  if (s.taskCount) parts.push(tn('bk.task', s.taskCount));
+  if (s.fileCount) parts.push(tn('bk.file', s.fileCount));
+  return parts.join(' · ') || t('bk.nothing');
 }
 
 function backupsModal(sessions) {
@@ -967,22 +991,22 @@ function backupsModal(sessions) {
     ? sessions.map((s, i) => `
       <div class="bk">
         <div class="bk-main">
-          <div class="bk-title"><strong>${esc(s.program)}</strong>${s.restoredAt ? `<span class="badge high" title="Restored ${esc(s.restoredAt)}">Restored</span>` : ''}</div>
+          <div class="bk-title"><strong>${esc(s.program)}</strong>${s.restoredAt ? `<span class="badge high" title="${esc(t('bk.restored.title', { date: s.restoredAt }))}">${esc(t('bk.restored'))}</span>` : ''}</div>
           <div class="bk-meta">${esc(s.createdAt)} · ${esc(sessionSummary(s))}</div>
           <ul class="bk-preview">${s.preview.map((x) => `<li title="${esc(x)}"><bdi>${esc(x)}</bdi></li>`).join('')}</ul>
         </div>
         <div class="bk-actions">
-          <button class="btn primary small" data-bk="restore" data-i="${i}">Restore</button>
-          <button class="btn ghost small" data-bk="open" data-i="${i}">Folder</button>
-          <button class="btn ghost small" data-bk="delete" data-i="${i}">Delete</button>
+          <button class="btn primary small" data-bk="restore" data-i="${i}">${esc(t('bk.restore'))}</button>
+          <button class="btn ghost small" data-bk="open" data-i="${i}">${esc(t('bk.folder'))}</button>
+          <button class="btn ghost small" data-bk="delete" data-i="${i}">${esc(t('bk.delete'))}</button>
         </div>
       </div>`).join('')
-    : '<div class="empty" style="padding:40px 10px"><strong>No backups yet</strong>A backup is saved every time you remove leftovers.</div>';
+    : `<div class="empty" style="padding:40px 10px"><strong>${esc(t('bk.empty.title'))}</strong>${esc(t('bk.empty.body'))}</div>`;
   const promise = openModal(`
-    <div class="modal-head"><h3>Backups &amp; Restore</h3>
-      <p>Every cleanup saves what it removed. Restore puts back its registry entries, scheduled tasks and Recycle Bin files.</p></div>
+    <div class="modal-head"><h3>${esc(t('bk.title'))}</h3>
+      <p>${esc(t('bk.subtitle'))}</p></div>
     <div class="modal-body bk-list">${list}</div>
-    <div class="modal-foot"><span class="spacer"></span><button class="btn primary" data-bk="close">Done</button></div>`, { wide: false, cancelValue: null });
+    <div class="modal-foot"><span class="spacer"></span><button class="btn primary" data-bk="close">${esc(t('dlg.done'))}</button></div>`, { wide: false, cancelValue: null });
   const ov = $('#overlay');
   $('.modal', ov).classList.add('mid');
   $$('[data-bk]', ov).forEach((b) => b.addEventListener('click', () => {
@@ -1006,9 +1030,9 @@ async function showBackups() {
       await restoreSession(action.session.id, action.session);
     } else if (action.type === 'delete') {
       const r = await dialog({
-        title: 'Delete this backup?',
-        body: `<p>The backup of <strong>${esc(action.session.program)}</strong> (${esc(action.session.createdAt)}) will be deleted. You won't be able to restore it afterwards. Files in the Recycle Bin stay there.</p>`,
-        actions: [{ label: 'Cancel' }, { label: 'Delete backup', cls: 'danger', value: 'go' }],
+        title: t('bk.delete.title'),
+        body: t('bk.delete.body', { program: esc(action.session.program), date: esc(action.session.createdAt) }),
+        actions: [{ label: t('dlg.cancel') }, { label: t('bk.delete.go'), cls: 'danger', value: 'go' }],
       });
       if (r.value === 'go') await invoke('delete_backup', { id: action.session.id }).catch((e) => toast(String(e), 'error'));
     }
@@ -1018,32 +1042,32 @@ async function showBackups() {
 async function restoreSession(id, session = null) {
   if (!session) {
     session = (await invoke('list_backups').catch(() => [])).find((s) => s.id === id);
-    if (!session) { toast('That backup no longer exists.', 'error'); return; }
+    if (!session) { toast(t('bk.gone'), 'error'); return; }
   }
-  const again = session.restoredAt ? `<p>It was already restored on ${esc(session.restoredAt)}; restoring again rewrites the same entries.</p>` : '';
+  const again = session.restoredAt ? t('bk.alreadyRestored', { date: esc(session.restoredAt) }) : '';
   const r = await dialog({
-    title: `Restore ${session.program}?`,
-    body: `<p>This puts back what the cleanup on ${esc(session.createdAt)} removed: ${esc(sessionSummary(session))}.</p>${again}
-      ${state.elevated ? '' : '<p>Some system registry entries can only be restored as administrator.</p>'}`,
-    actions: [{ label: 'Cancel' }, { label: 'Restore', cls: 'primary', value: 'go' }],
+    title: t('bk.restore.title', { program: session.program }),
+    body: t('bk.restore.body', { date: esc(session.createdAt), summary: esc(sessionSummary(session)), again })
+      + (state.elevated ? '' : t('bk.restore.admin')),
+    actions: [{ label: t('dlg.cancel') }, { label: t('bk.restore.go'), cls: 'primary', value: 'go' }],
   });
   if (r.value !== 'go') return;
-  showProgress('Restoring', 'Re-importing registry entries, re-creating tasks and moving files back from the Recycle Bin…');
+  showProgress(t('bk.restoring'), t('bk.restoring.body'));
   let report;
   try {
     report = await invoke('restore_backup', { id });
   } catch (e) {
     hideProgress();
-    toast(`Restore failed: ${e}`, 'error');
+    toast(t('bk.restoreFailed', { error: e }), 'error');
     return;
   }
   hideProgress();
   await dialog({
-    title: report.failed.length ? 'Restored with some problems' : 'Restore complete',
-    body: `<div class="stat-row"><div class="stat"><b>${report.restored}</b><span>restored</span></div><div class="stat"><b>${report.failed.length}</b><span>failed</span></div></div>
+    title: t(report.failed.length ? 'bk.restored.title2' : 'bk.restored.title3'),
+    body: `<div class="stat-row"><div class="stat"><b>${report.restored}</b><span>${esc(t('bk.restored.count'))}</span></div><div class="stat"><b>${report.failed.length}</b><span>${esc(t('bk.restored.failed'))}</span></div></div>
       ${report.failed.length ? `<div class="result-list">${report.failed.map((f) => `<div><code>${esc(f)}</code></div>`).join('')}</div>` : ''}
-      <p style="margin-top:12px">Programs whose uninstall entry came back show up in the list again after this refresh.</p>`,
-    actions: [{ label: 'Done', cls: 'primary' }],
+      <p style="margin-top:12px">${esc(t('bk.restored.note'))}</p>`,
+    actions: [{ label: t('dlg.done'), cls: 'primary' }],
   });
   loadPrograms();
 }
@@ -1128,12 +1152,12 @@ function driveCard(d) {
   const used = d.totalBytes - d.freeBytes;
   const pct = d.totalBytes ? Math.round((used / d.totalBytes) * 100) : 0;
   const active = storage.summary && storage.summary.root === d.root;
-  const status = d.state === 'scanning' ? `<span class="st-drive-state">${SPINNER}Scanning…</span>`
-    : d.state === 'done' ? '<span class="st-drive-state ok">Scanned</span>' : '';
+  const status = d.state === 'scanning' ? `<span class="st-drive-state">${SPINNER}${esc(t('st.scanning.state'))}</span>`
+    : d.state === 'done' ? `<span class="st-drive-state ok">${esc(t('st.scanned'))}</span>` : '';
   return `<button class="st-drive${active ? ' active' : ''}" data-drive="${esc(d.root)}" ${storage.scanning || d.state === 'scanning' ? 'disabled' : ''}>
     <span class="st-drive-name">${esc(d.root.replace('\\', ''))}</span>
     <span class="st-drive-bar"><i style="width:${pct}%"></i></span>
-    <span class="st-drive-meta">${fmtSize(used)} used of ${fmtSize(d.totalBytes)} · ${fmtSize(d.freeBytes)} free ${status}</span>
+    <span class="st-drive-meta">${esc(t('st.usedOf', { used: fmtSize(used), total: fmtSize(d.totalBytes), free: fmtSize(d.freeBytes) }))} ${status}</span>
   </button>`;
 }
 
@@ -1148,8 +1172,8 @@ function storageRow(e, i, total, withPath, showPct = true) {
       <span class="st-size">${fmtSize(e.sizeBytes) || '0 B'}</span>
       <span class="st-pct">${total && showPct ? `${pct.toFixed(1)}%` : ''}</span>
       <span class="st-actions">${e.kind === 'other' ? '' : `
-        <button class="icon-btn" data-st="open" data-i="${i}" title="Show in Explorer">${ICON_FOLDER}</button>
-        <button class="icon-btn danger" data-st="recycle" data-i="${i}" title="Move to Recycle Bin">${ICON_TRASH}</button>`}
+        <button class="icon-btn" data-st="open" data-i="${i}" title="${esc(t('st.showInExplorer'))}">${ICON_FOLDER}</button>
+        <button class="icon-btn danger" data-st="recycle" data-i="${i}" title="${esc(t('st.toRecycle'))}">${ICON_TRASH}</button>`}
       </span>
     </div>`;
 }
@@ -1166,22 +1190,22 @@ function renderStorage() {
   if (storage.scanning) {
     head.innerHTML = '';
     list.innerHTML = `<div class="st-scanning"><div class="spinner"></div>
-      <strong>Scanning ${esc(storage.scanning)}</strong><span id="st-progress">Starting…</span>
-      <button class="btn ghost small" id="st-stop">Stop</button></div>`;
+      <strong>${esc(t('st.scanning', { drive: storage.scanning }))}</strong><span id="st-progress">${esc(t('st.starting'))}</span>
+      <button class="btn ghost small" id="st-stop">${esc(t('st.stop'))}</button></div>`;
     return;
   }
 
   if (storage.mode === 'search') {
     const r = storage.results;
+    const what = t(`st.what.${storage.kind === 'all' ? 'all' : storage.kind}`);
     head.innerHTML = r
-      ? `<div class="st-summary">${r.total.toLocaleString()} match${r.total === 1 ? '' : 'es'} in ${r.searched.toLocaleString()} ${storage.kind === 'all' ? 'files and folders' : storage.kind}
-          · ${r.millis} ms${r.total > r.items.length ? ` · showing the ${r.items.length} biggest` : ''}</div>`
-      : '<div class="st-summary">Searching…</div>';
+      ? `<div class="st-summary">${esc(tn('st.matches', r.total, { searched: r.searched.toLocaleString(), what }))}${t('st.ms', { ms: r.millis })}${r.total > r.items.length ? esc(t('st.showingBiggest', { count: r.items.length })) : ''}</div>`
+      : `<div class="st-summary">${esc(t('st.searching'))}</div>`;
     const scanned = (storage.drives || []).some((d) => d.state === 'done');
     // Bars compare results with the biggest one (they come from anywhere, so no % of a parent).
     const biggest = r && r.items.length ? r.items[0].sizeBytes : 0;
     list.innerHTML = r && r.items.length ? r.items.map((e, i) => storageRow(e, i, biggest, true, false)).join('')
-      : `<div class="empty"><strong>${r ? 'No matches' : 'Searching…'}</strong>${scanned ? 'Search looks at every drive that has been scanned.' : 'Scan a drive first; search covers every scanned drive.'}</div>`;
+      : `<div class="empty"><strong>${esc(t(r ? 'st.noMatches' : 'st.searching'))}</strong>${esc(t(scanned ? 'st.searchScope' : 'st.searchFirst'))}</div>`;
     return;
   }
 
@@ -1189,29 +1213,30 @@ function renderStorage() {
     head.innerHTML = '';
     const scanningNow = (storage.drives || []).some((d) => d.state === 'scanning');
     list.innerHTML = scanningNow
-      ? `<div class="st-scanning"><div class="spinner"></div><strong>Reading your drives' file tables</strong><span>This takes a few seconds per drive.</span></div>`
-      : `<div class="empty"><strong>Pick a drive to scan</strong>See which folders and files take up the most space.
-        ${state.elevated ? 'NTFS drives are read straight from the file table, so even big drives take seconds.' : 'Restart as administrator for fast scanning (seconds instead of minutes).'}</div>`;
+      ? `<div class="st-scanning"><div class="spinner"></div><strong>${esc(t('st.readingTables'))}</strong><span>${esc(t('st.readingTables.body'))}</span></div>`
+      : `<div class="empty"><strong>${esc(t('st.pickDrive'))}</strong>${esc(t('st.pickDrive.body'))}
+        ${esc(t(state.elevated ? 'st.pickDrive.fast' : 'st.pickDrive.slow'))}</div>`;
     return;
   }
 
   const s = storage.summary;
   const method = s.method === 'fast'
-    ? `read the file table in ${(s.millis / 1000).toFixed(1)} s`
-    : `scanned folder by folder in ${(s.millis / 1000).toFixed(0)} s${s.fastUnavailable ? ` · <span title="${esc(s.fastUnavailable)}">fast scan unavailable</span>` : ''}`;
+    ? t('st.method.fast', { seconds: (s.millis / 1000).toFixed(1) })
+    : t('st.method.slow', { seconds: (s.millis / 1000).toFixed(0) })
+      + (s.fastUnavailable ? t('st.method.unavailable', { reason: esc(s.fastUnavailable) }) : '');
   const tools = `<div class="st-tools">
-      <button class="chip${storage.mode === 'largest' ? ' on' : ''}" id="st-largest" title="The folders where space really sits, at any depth">Largest folders</button>
-      ${storage.mode === 'browse' ? `<button class="chip" id="st-open-here" title="Open this folder in File Explorer">Open in Explorer</button>
-      <button class="chip" id="st-copy-here" title="Copy this folder's path">Copy path</button>` : ''}
-      <button class="chip" id="st-goto" title="Type or paste a folder path to jump to it">Go to path…</button>
-      <button class="chip" id="st-rescan" title="Scan ${esc(s.root.replace('\\', ''))} again">Rescan</button></div>`;
+      <button class="chip${storage.mode === 'largest' ? ' on' : ''}" id="st-largest" title="${esc(t('st.largestFolders.title'))}">${esc(t('st.largestFolders'))}</button>
+      ${storage.mode === 'browse' ? `<button class="chip" id="st-open-here" title="${esc(t('st.openHere.title'))}">${esc(t('st.openHere'))}</button>
+      <button class="chip" id="st-copy-here" title="${esc(t('st.copyHere.title'))}">${esc(t('st.copyHere'))}</button>` : ''}
+      <button class="chip" id="st-goto" title="${esc(t('st.goto.title'))}">${esc(t('st.goto'))}</button>
+      <button class="chip" id="st-rescan" title="${esc(t('st.rescan.title', { drive: s.root.replace('\\', '') }))}">${esc(t('st.rescan'))}</button></div>`;
 
   if (storage.mode === 'largest') {
     head.innerHTML = `<div class="st-headline"><div class="crumbs"><button class="crumb" data-path="${esc(s.root)}">${esc(s.root.replace('\\', ''))}</button>
-      <span class="crumb-sep">›</span><span class="crumb">Largest folders</span></div>${tools}</div>
-      <div class="st-summary">Folders at any depth, skipping ones that only hold one big subfolder · scanned at ${esc(s.scannedAt)}</div>`;
+      <span class="crumb-sep">›</span><span class="crumb">${esc(t('st.largest.crumb'))}</span></div>${tools}</div>
+      <div class="st-summary">${esc(t('st.largest.summary', { date: s.scannedAt }))}</div>`;
     const items = storage.results?.items || [];
-    list.innerHTML = items.length ? items.map((e, i) => storageRow(e, i, s.totalBytes, true)).join('') : '<div class="empty"><strong>Nothing to show</strong></div>';
+    list.innerHTML = items.length ? items.map((e, i) => storageRow(e, i, s.totalBytes, true)).join('') : `<div class="empty"><strong>${esc(t('st.nothing'))}</strong></div>`;
     return;
   }
 
@@ -1224,10 +1249,10 @@ function renderStorage() {
     crumbs.push(`<span class="crumb-sep">›</span><button class="crumb" data-path="${esc(acc)}">${esc(part)}</button>`);
   }
   head.innerHTML = `<div class="st-headline"><div class="crumbs">${crumbs.join('')}</div>${tools}</div>
-    <div class="st-summary">${fmtSize(s.totalBytes)} in ${s.files.toLocaleString()} files · ${method} · scanned at ${esc(s.scannedAt)}${s.cancelled ? ' · stopped early' : ''}</div>`;
+    <div class="st-summary">${t('st.summary', { size: fmtSize(s.totalBytes), files: s.files.toLocaleString(), method, date: esc(s.scannedAt) })}${s.cancelled ? t('st.stoppedEarly') : ''}</div>`;
   const total = storage.entries.reduce((n, e) => n + e.sizeBytes, 0) || 1;
   list.innerHTML = storage.entries.length ? storage.entries.map((e, i) => storageRow(e, i, total, false)).join('')
-    : '<div class="empty"><strong>Empty folder</strong>Nothing here.</div>';
+    : `<div class="empty"><strong>${esc(t('st.emptyFolder'))}</strong>${esc(t('st.emptyFolder.body'))}</div>`;
 }
 
 async function startStorageScan(root) {
@@ -1239,7 +1264,7 @@ async function startStorageScan(root) {
   storage.timer = setInterval(async () => {
     const p = await invoke('storage_progress').catch(() => null);
     const el = $('#st-progress');
-    if (p && el) el.textContent = p.current.startsWith('Reading') ? p.current : `${p.files.toLocaleString()} files · ${fmtSize(p.bytes) || '0 B'}`;
+    if (p && el) el.textContent = p.current || t('st.filesCount', { files: p.files.toLocaleString(), size: fmtSize(p.bytes) || '0 B' });
   }, 400);
   try {
     storage.summary = await invoke('storage_scan', { root });
@@ -1247,7 +1272,7 @@ async function startStorageScan(root) {
     storage.scanning = null;
     await loadStorageFolder(storage.summary.root);
   } catch (e) {
-    toast(`Scan failed: ${e}`, 'error');
+    toast(t('st.scanFailed', { error: e }), 'error');
   } finally {
     clearInterval(storage.timer);
     storage.scanning = null;
@@ -1280,21 +1305,21 @@ async function showRegistryKey(path, highlight = null) {
     return;
   }
   const valueRow = (v) => {
-    const name = v.name ? esc(v.name) : '<em>(Default)</em>';
+    const name = v.name ? esc(v.name) : `<em>${esc(t('reg.default'))}</em>`;
     const on = highlight && v.name === highlight ? ' class="hl"' : '';
     return `<tr${on}><td class="rk-name">${name}</td><td class="rk-type">${esc(v.type)}</td><td class="rk-data"><bdi>${esc(v.data)}</bdi></td></tr>`;
   };
   const body = !view.exists
-    ? '<p>This key no longer exists.</p>'
+    ? `<p>${esc(t('reg.gone'))}</p>`
     : `${view.values.length ? `<table class="rk-table">
-        <thead><tr><th>Name</th><th>Type</th><th>Data</th></tr></thead>
-        <tbody>${view.values.map(valueRow).join('')}</tbody></table>` : '<p>This key has no values.</p>'}
-      ${view.subkeys.length ? `<p class="rk-sub">Subkeys: ${view.subkeys.map((s) => `<code>${esc(s)}</code>`).join(' ')}</p>` : ''}`;
+        <thead><tr><th>${esc(t('reg.col.name'))}</th><th>${esc(t('reg.col.type'))}</th><th>${esc(t('reg.col.data'))}</th></tr></thead>
+        <tbody>${view.values.map(valueRow).join('')}</tbody></table>` : `<p>${esc(t('reg.empty'))}</p>`}
+      ${view.subkeys.length ? `<p class="rk-sub">${esc(t('reg.subkeys'))} ${view.subkeys.map((s) => `<code>${esc(s)}</code>`).join(' ')}</p>` : ''}`;
   await dialog({
-    title: 'Registry key',
+    title: t('reg.title'),
     subtitle: path,
     body,
-    actions: [{ label: 'Copy path', cls: 'ghost', value: 'copy' }, { label: 'Open in Registry Editor', cls: 'ghost', value: 'regedit' }, { label: 'Close', cls: 'primary' }],
+    actions: [{ label: t('reg.copyPath'), cls: 'ghost', value: 'copy' }, { label: t('reg.openEditor'), cls: 'ghost', value: 'regedit' }, { label: t('dlg.close'), cls: 'primary' }],
     focus: 2,
   }).then((r) => {
     if (r.value === 'copy') copyPath(path);
@@ -1305,7 +1330,7 @@ async function showRegistryKey(path, highlight = null) {
 async function copyPath(path) {
   try {
     await navigator.clipboard.writeText(path);
-    toast('Path copied.');
+    toast(t('ctx.copyDone'));
   } catch {
     toast(path); // clipboard blocked: at least show it so it can be selected
   }
@@ -1315,7 +1340,7 @@ async function copyPath(path) {
 function promptGoTo() {
   const crumbs = $('#st-head .crumbs');
   if (!crumbs) return;
-  crumbs.innerHTML = `<input class="st-goto" id="st-goto-input" spellcheck="false" placeholder="e.g. D:\\SteamLibrary\\steamapps" value="${esc(storage.path || '')}">`;
+  crumbs.innerHTML = `<input class="st-goto" id="st-goto-input" spellcheck="false" placeholder="${esc(t('st.goto.placeholder'))}" value="${esc(storage.path || '')}">`;
   const input = $('#st-goto-input');
   input.focus();
   input.select();
@@ -1323,7 +1348,7 @@ function promptGoTo() {
     if (e.key === 'Escape') { e.stopPropagation(); renderStorage(); }
     if (e.key !== 'Enter') return;
     const raw = input.value.trim().replace(/^"|"$/g, '').replace(/\//g, '\\');
-    if (!/^[a-z]:/i.test(raw)) return toast('Enter a full path, like D:\\Games.', 'error');
+    if (!/^[a-z]:/i.test(raw)) return toast(t('st.goto.error'), 'error');
     const path = raw.length === 2 ? `${raw}\\` : raw;
     try {
       await browseTo(path);
@@ -1331,7 +1356,7 @@ function promptGoTo() {
       // A file, or something the scan doesn't know: open its folder instead if possible.
       const parent = path.slice(0, path.lastIndexOf('\\')) || path;
       try { await browseTo(parent.length === 2 ? `${parent}\\` : parent); } catch (err) {
-        toast(`${err}`.includes('Scan') || `${err}`.includes('null') ? 'Scan that drive first.' : String(err), 'error');
+        toast(`${err}`.includes('Scan') || `${err}`.includes('null') ? t('st.scanFirst') : String(err), 'error');
       }
     }
   });
@@ -1348,13 +1373,13 @@ function openContextMenu(x, y, entry) {
   closeContextMenu();
   const isDir = entry.kind === 'dir';
   const items = [
-    isDir ? ['browse', 'Open', ICON_FOLDER] : ['reveal', 'Show in File Explorer', ICON_FOLDER],
-    isDir ? ['reveal', 'Open in File Explorer', ICON_FOLDER] : null,
-    ['copy', 'Copy path', '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>'],
+    isDir ? ['browse', t('ctx.open'), ICON_FOLDER] : ['reveal', t('ctx.revealFile'), ICON_FOLDER],
+    isDir ? ['reveal', t('ctx.revealDir'), ICON_FOLDER] : null,
+    ['copy', t('ctx.copy'), '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>'],
     ['sep'],
-    ['unlock', 'Unlock…', ICON_UNLOCK],
-    ['recycle', 'Move to Recycle Bin', ICON_TRASH, 'danger'],
-    ['force', 'Force delete…', ICON_BOLT, 'danger'],
+    ['unlock', t('ctx.unlock'), ICON_UNLOCK],
+    ['recycle', t('ctx.recycle'), ICON_TRASH, 'danger'],
+    ['force', t('ctx.force'), ICON_BOLT, 'danger'],
   ].filter(Boolean);
   ctxEl = document.createElement('div');
   ctxEl.className = 'ctx';
@@ -1427,25 +1452,24 @@ async function runStorageSearch() {
 
 async function recycleStorageEntry(e) {
   const r = await dialog({
-    title: `Move ${e.name} to the Recycle Bin?`,
-    body: `<div class="pre">${esc(e.path)}</div><p style="margin-top:10px">This frees about <strong>${fmtSize(e.sizeBytes)}</strong>. You can restore it from the Recycle Bin.
-      If it belongs to an installed program, uninstalling the program is the cleaner way.</p>`,
-    actions: [{ label: 'Cancel' }, { label: 'Move to Recycle Bin', cls: 'danger', value: 'go' }],
+    title: t('del.recycle.title', { name: e.name }),
+    body: t('del.recycle.body', { path: esc(e.path), size: fmtSize(e.sizeBytes) }),
+    actions: [{ label: t('dlg.cancel') }, { label: t('del.recycle.go'), cls: 'danger', value: 'go' }],
   });
   if (r.value !== 'go') return;
-  showProgress('Moving to the Recycle Bin', e.path);
+  showProgress(t('del.recycle.progress'), e.path);
   try {
     const freed = await invoke('storage_recycle', { path: e.path });
     hideProgress();
-    toast(`Moved ${e.name} to the Recycle Bin (${fmtSize(freed)}).`, 'success');
+    toast(t('del.recycle.done', { name: e.name, size: fmtSize(freed) }), 'success');
     await refreshAfterStorageDelete(freed);
   } catch (err) {
     hideProgress();
     // Usually something has it open, or its permissions don't allow it: offer the stronger way.
     const again = await dialog({
-      title: `Couldn't move ${e.name} to the Recycle Bin`,
-      body: `<p>${esc(String(err))}</p><p>Force delete closes the programs using it and deletes it permanently. Anything Windows itself keeps in use is deleted when you restart.</p>`,
-      actions: [{ label: 'Cancel' }, { label: 'Force delete…', cls: 'danger', value: 'force' }],
+      title: t('del.recycle.failed', { name: e.name }),
+      body: t('del.recycle.failed.body', { error: esc(String(err)) }),
+      actions: [{ label: t('dlg.cancel') }, { label: t('del.force.go'), cls: 'danger', value: 'force' }],
     });
     if (again.value === 'force') forceDeleteStorageEntry(e);
   }
@@ -1462,16 +1486,16 @@ async function refreshAfterStorageDelete(freed) {
   renderDetails();
 }
 
-const LOCKER_KIND = { app: '', service: 'Service', explorer: 'File Explorer, restarts by itself', critical: 'Part of Windows, can\'t be closed' };
+const LOCKER_KIND = { app: '', service: 'unlock.kind.service', explorer: 'unlock.kind.explorer', critical: 'unlock.kind.critical' };
 
 function lockerList(lockers) {
-  return `<ul class="lockers">${lockers.map((l) => `<li><strong>${esc(l.name || `Process ${l.pid}`)}</strong>
-    <small>PID ${l.pid}${LOCKER_KIND[l.kind] ? ` · ${LOCKER_KIND[l.kind]}` : ''}</small></li>`).join('')}</ul>`;
+  return `<ul class="lockers">${lockers.map((l) => `<li><strong>${esc(l.name || t('unlock.process', { pid: l.pid }))}</strong>
+    <small>${esc(t('unlock.pid', { pid: l.pid }))}${LOCKER_KIND[l.kind] ? ` · ${esc(t(LOCKER_KIND[l.kind]))}` : ''}</small></li>`).join('')}</ul>`;
 }
 
 /** Shows which programs have a file or folder open, and closes them on request (like IObit Unlocker). */
 async function unlockStorageEntry(e) {
-  showProgress('Checking which programs use it', e.path);
+  showProgress(t('unlock.checking'), e.path);
   let lockers;
   try {
     lockers = await invoke('storage_lockers', { path: e.path });
@@ -1485,28 +1509,23 @@ async function unlockStorageEntry(e) {
   // Unlock only: nothing is deleted here. Deleting is a separate choice (Force delete…).
   if (!closable.length) {
     await dialog({
-      title: lockers.length ? `Only Windows is using ${e.name}` : `${e.name} is already unlocked`,
-      body: `<div class="pre">${esc(e.path)}</div>${lockers.length ? lockerList(lockers) : ''}
-        <p style="margin-top:10px">${lockers.length
-          ? 'Windows itself keeps it open, so no program can be closed to free it. It frees up when you restart.'
-          : 'No program has it open, so you can rename, move or delete it now.'}</p>`,
-      actions: [{ label: 'OK', cls: 'primary' }],
+      title: t(lockers.length ? 'unlock.onlyWindows' : 'unlock.alreadyFree', { name: e.name }),
+      body: t(lockers.length ? 'unlock.onlyWindows.body' : 'unlock.alreadyFree.body', { path: esc(e.path), list: lockers.length ? lockerList(lockers) : '' }),
+      actions: [{ label: t('dlg.ok'), cls: 'primary' }],
     });
     return;
   }
   const r = await dialog({
-    title: `${closable.length} program${closable.length === 1 ? ' is' : 's are'} using ${e.name}`,
-    body: `<div class="pre">${esc(e.path)}</div>${lockerList(lockers)}
-      <p style="margin-top:10px">Unlock closes these programs so the file is free. The file itself isn't touched.
-      Save your work in them first: programs that don't respond are ended.</p>`,
-    actions: [{ label: 'Cancel' }, { label: 'Unlock', cls: 'primary', value: 'go' }],
+    title: t(closable.length === 1 ? 'unlock.usingOne' : 'unlock.usingMany', { count: closable.length, name: e.name }),
+    body: t('unlock.body', { path: esc(e.path), list: lockerList(lockers) }),
+    actions: [{ label: t('dlg.cancel') }, { label: t('unlock.go'), cls: 'primary', value: 'go' }],
   });
   if (r.value !== 'go') return;
-  showProgress('Closing programs', closable.map((l) => l.name).join(', '));
+  showProgress(t('unlock.closing'), closable.map((l) => l.name).join(', '));
   try {
     const closed = await invoke('storage_unlock', { path: e.path });
     hideProgress();
-    toast(closed.length ? `Unlocked ${e.name} (closed ${closed.join(', ')}). It's free to rename, move or delete.` : `${e.name} is not in use anymore.`, 'success');
+    toast(closed.length ? t('unlock.done', { name: e.name, names: closed.join(', ') }) : t('unlock.doneFree', { name: e.name }), 'success');
   } catch (err) {
     hideProgress();
     toast(String(err), 'error');
@@ -1518,36 +1537,41 @@ async function unlockStorageEntry(e) {
 async function forceDeleteStorageEntry(e, known = null) {
   let lockers = known;
   if (!lockers) {
-    showProgress('Checking which programs use it', e.path);
+    showProgress(t('unlock.checking'), e.path);
     lockers = await invoke('storage_lockers', { path: e.path }).catch(() => []);
     hideProgress();
   }
   const closable = lockers.filter((l) => l.kind !== 'critical');
   const r = await dialog({
-    title: `Permanently delete ${e.name}?`,
-    body: `<div class="pre">${esc(e.path)}</div>
-      <p style="margin-top:10px">This frees about <strong>${fmtSize(e.sizeBytes)}</strong>. It does <strong>not</strong> go to the Recycle Bin and can't be undone.
-      If it belongs to an installed program, uninstalling the program is the cleaner way.</p>
-      ${closable.length ? `<p>These programs will be closed first:</p>${lockerList(closable)}` : ''}`,
-    actions: [{ label: 'Cancel' }, { label: 'Delete permanently', cls: 'danger', value: 'go' }],
+    title: t('del.force.title', { name: e.name }),
+    body: t('del.force.body', {
+      path: esc(e.path),
+      size: fmtSize(e.sizeBytes),
+      closers: closable.length ? t('del.force.closers') + lockerList(closable) : '',
+    }),
+    actions: [{ label: t('dlg.cancel') }, { label: t('del.force.confirm'), cls: 'danger', value: 'go' }],
     focus: 0, // can't be undone: Enter must not delete
   });
   if (r.value !== 'go') return;
-  showProgress('Force deleting', e.path);
+  showProgress(t('del.force.progress'), e.path);
   try {
     const res = await invoke('storage_force_delete', { path: e.path });
     hideProgress();
     const closed = res.closed || [];
     if (!res.pending && !res.failed.length) {
-      toast(`Deleted ${e.name} (${fmtSize(res.deletedBytes)})${closed.length ? `, after closing ${closed.join(', ')}` : ''}.`, 'success');
+      toast(t('del.force.done', {
+        name: e.name,
+        size: fmtSize(res.deletedBytes),
+        closed: closed.length ? t('del.force.closed', { names: closed.join(', ') }) : '',
+      }), 'success');
     } else {
       await dialog({
-        title: res.failed.length ? `${e.name} was only partly deleted` : `${e.name} will be finished when you restart`,
-        body: `<p>Deleted ${fmtSize(res.deletedBytes)} now.</p>
-          ${res.pending ? `<p>${res.pending} item${res.pending === 1 ? ' is' : 's are'} still in use by Windows and will be deleted when you restart the PC.</p>` : ''}
-          ${res.failed.length ? `<p>${res.failed.length} item${res.failed.length === 1 ? '' : 's'} couldn't be deleted${state.elevated ? '' : '. Restart PuirkleUninstaller as administrator and try again'}:</p>
+        title: t(res.failed.length ? 'del.force.partial' : 'del.force.pendingTitle', { name: e.name }),
+        body: `<p>${esc(t('del.force.now', { size: fmtSize(res.deletedBytes) }))}</p>
+          ${res.pending ? `<p>${esc(tn('del.force.pending', res.pending))}</p>` : ''}
+          ${res.failed.length ? `<p>${esc(tn('del.force.someFailed', res.failed.length))}${state.elevated ? '' : esc(t('del.force.someFailed.admin'))}:</p>
             <div class="pre">${res.failed.slice(0, 20).map(esc).join('\n')}${res.failed.length > 20 ? '\n…' : ''}</div>` : ''}`,
-        actions: [{ label: 'OK', cls: 'primary' }],
+        actions: [{ label: t('dlg.ok'), cls: 'primary' }],
       });
     }
     await refreshAfterStorageDelete(res.deletedBytes);
@@ -1560,18 +1584,18 @@ async function forceDeleteStorageEntry(e, known = null) {
 function renderStorageDetails(el) {
   el.className = 'details';
   if (!storage.summary || !storage.top.length) {
-    el.innerHTML = `<div class="d-section">Largest files</div><p class="muted" style="margin:0">${
-      storage.scanning || storage.autoScan ? 'Scanning…' : 'Scan a drive to see its largest files.'}</p>`;
+    el.innerHTML = `<div class="d-section">${esc(t('st.largestFiles'))}</div><p class="muted" style="margin:0">${
+      storage.scanning || storage.autoScan ? esc(t('st.largestFiles.scanning')) : esc(t('st.largestFiles.hint'))}</p>`;
     return;
   }
-  el.innerHTML = `<div class="d-section">Largest files on ${esc(storage.summary.root.replace('\\', ''))}</div>
+  el.innerHTML = `<div class="d-section">${esc(t('st.largestFilesOn', { drive: storage.summary.root.replace('\\', '') }))}</div>
     <div class="usage">${storage.top.map((f, i) => `
       <a class="usage-row" data-top="${i}" title="${esc(f.path)}">
         <span class="st-ico">${ICON_FILE}</span>
         <span class="usage-path"><bdi>${esc(shortPath(f.path))}</bdi></span>
         <span class="usage-size">${fmtSize(f.sizeBytes)}</span>
       </a>`).join('')}</div>
-    <p class="muted" style="font-size:11.5px">Click a file to show it in Explorer.</p>`;
+    <p class="muted" style="font-size:11.5px">${esc(t('st.largestFiles.click'))}</p>`;
 }
 // ---------------------------------------------------------------------------------------------
 // Updates (GitHub releases)
@@ -1590,16 +1614,16 @@ function isNewer(a, b) {
 
 async function checkForUpdates(manual = false) {
   const btn = $('#btn-check-update');
-  if (manual) { btn.disabled = true; btn.textContent = 'Checking…'; }
+  if (manual) { btn.disabled = true; btn.textContent = t('upd.checking'); }
   try {
     if (!state.version) state.version = await window.__TAURI__.app.getVersion();
     $('#version').textContent = `v${state.version}`;
     const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } });
     if (r.status === 404) {
-      if (manual) toast('No releases have been published yet.');
+      if (manual) toast(t('upd.noReleases'));
       return;
     }
-    if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
+    if (!r.ok) throw new Error(t('upd.github', { status: r.status }));
     const rel = await r.json();
     const latest = String(rel.tag_name || '').replace(/^v/i, '');
     if (latest && isNewer(latest, state.version)) {
@@ -1608,12 +1632,12 @@ async function checkForUpdates(manual = false) {
       renderUpdate();
       if (manual) showUpdateDialog();
     } else if (manual) {
-      toast(`You're up to date (v${state.version}).`, 'success');
+      toast(t('upd.upToDate', { version: state.version }), 'success');
     }
   } catch (e) {
-    if (manual) toast(`Couldn't check for updates: ${e.message || e}`, 'error');
+    if (manual) toast(t('upd.checkFailed', { error: e.message || e }), 'error');
   } finally {
-    if (manual) { btn.disabled = false; btn.textContent = 'Check for updates'; }
+    if (manual) { btn.disabled = false; btn.textContent = t('upd.check'); }
   }
 }
 
@@ -1621,25 +1645,25 @@ function renderUpdate() {
   const el = $('#update');
   if (!state.update) { el.hidden = true; return; }
   el.hidden = false;
-  el.innerHTML = `<strong>Update available</strong>Version ${esc(state.update.version)} is out. You have ${esc(state.version)}.
-    <button class="btn primary small" id="btn-update">See update</button>`;
+  el.innerHTML = `<strong>${esc(t('upd.available'))}</strong>${esc(t('upd.available.body', { version: state.update.version, current: state.version }))}
+    <button class="btn primary small" id="btn-update">${esc(t('upd.see'))}</button>`;
 }
 
 async function showUpdateDialog() {
   const u = state.update;
   if (!u) return;
   const notes = u.notes.trim() ? `<div class="pre update-notes">${esc(u.notes.trim().slice(0, 2500))}</div>` : '';
-  const actions = [{ label: 'Later' }, { label: "What's new", value: 'page' }];
-  if (u.url) actions.push({ label: 'Update now', cls: 'primary', value: 'install' });
+  const actions = [{ label: t('upd.later') }, { label: t('upd.whatsNew'), value: 'page' }];
+  if (u.url) actions.push({ label: t('upd.now'), cls: 'primary', value: 'install' });
   const r = await dialog({
-    title: `PuirkleUninstaller ${u.version} is available`,
-    subtitle: `You have version ${state.version}.`,
-    body: `${notes}<p style="margin-top:10px">${u.url ? 'Update now downloads the installer from GitHub, closes PuirkleUninstaller and starts the installer.' : 'Download it from the release page.'}</p>`,
+    title: t('upd.title', { version: u.version }),
+    subtitle: t('upd.subtitle', { version: state.version }),
+    body: `${notes}<p style="margin-top:10px">${esc(t(u.url ? 'upd.download' : 'upd.page'))}</p>`,
     actions,
   });
   if (r.value === 'page') invoke('open_url', { url: u.page }).catch((e) => toast(String(e), 'error'));
   if (r.value === 'install') {
-    showProgress(`Downloading ${u.version}`, 'Getting the installer from GitHub. PuirkleUninstaller will close and the installer will start.');
+    showProgress(t('upd.downloading', { version: u.version }), t('upd.downloading.body'));
     try {
       await invoke('install_update', { url: u.url });
     } catch (e) {
@@ -1810,7 +1834,7 @@ function bindEvents() {
     const on = e.target.checked;
     try {
       await invoke('set_explorer_menu', { enabled: on });
-      toast(on ? 'Right-click a file or folder in File Explorer and choose "Unlock with PuirkleUninstaller" (Windows 11: Show more options).' : 'Removed from File Explorer\'s menu.', 'success');
+      toast(t(on ? 'toast.explorerMenuOn' : 'toast.explorerMenuOff'), 'success');
     } catch (err) {
       e.target.checked = !on;
       toast(String(err), 'error');
@@ -1819,7 +1843,7 @@ function bindEvents() {
   $('#allusers').addEventListener('change', (e) => {
     if (state.busy) { e.target.checked = state.allUsers; return; }
     if (e.target.checked && !state.elevated) {
-      toast('Restart as administrator to read other accounts.', 'error');
+      toast(t('toast.needsAdmin'), 'error');
       e.target.checked = false;
       return;
     }
@@ -1896,6 +1920,26 @@ function bindEvents() {
 }
 
 async function init() {
+  // Language first: everything below renders text, and the backend answers in the same language.
+  setLang(detectLang());
+  applyStaticText();
+  invoke('set_language', { code: lang }).catch(() => { /* older backend: English only */ });
+  const langSel = $('#lang-select');
+  langSel.innerHTML = LANGUAGES.map((l) => `<option value="${esc(l.code)}">${esc(l.label)}</option>`).join('');
+  langSel.value = lang;
+  langSel.addEventListener('change', () => {
+    setLang(langSel.value);
+    invoke('set_language', { code: lang }).catch(() => {});
+    applyStaticText();
+    renderAdmin();
+    renderUpdate();
+    renderFilters();
+    renderAll();
+    if (state.view === 'storage') renderStorage();
+    // Backend text (leftover reasons, error messages) is only rebuilt by a reload of the lists.
+    loadPrograms();
+  });
+
   try { state.hideComponents = localStorage.getItem('hideComponents') !== '0'; } catch { /* default: hide */ }
   $('#hide-components').checked = state.hideComponents;
   bindEvents();
