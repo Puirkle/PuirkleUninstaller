@@ -1,5 +1,6 @@
 //! Runs a program's own uninstaller, and prepares a forced removal.
 
+use crate::i18n;
 use crate::programs::Program;
 use crate::util::expand_env;
 use crate::{leftovers, reg, winproc};
@@ -21,7 +22,7 @@ pub fn run(p: &Program, quiet: bool) -> Result<Outcome, String> {
         return remove_appx(p);
     }
     if p.kind == "portable" && p.uninstall_string.is_none() {
-        return Err("This program has no uninstaller. Use Force Removal instead.".into());
+        return Err(i18n::t("msg.noUninstaller").into());
     }
     let (file, params) = build_command(p, quiet)?;
     let code = winproc::run_and_wait(&file, &params)?;
@@ -32,12 +33,12 @@ pub fn run(p: &Program, quiet: bool) -> Result<Outcome, String> {
     };
     let reboot_required = matches!(code, 3010 | 1641);
     let message = match code {
-        _ if !still_installed && reboot_required => "Uninstalled. Restart Windows to finish removing it.".to_string(),
-        _ if !still_installed => "Uninstalled successfully.".to_string(),
-        1602 => "The uninstall was cancelled.".to_string(),
-        1605 => "Windows Installer reports this product isn't installed. Force Removal can clean up what's left.".to_string(),
-        0 => "The uninstaller closed, but the program is still registered.".to_string(),
-        c => format!("The uninstaller exited with code {c} and the program is still registered."),
+        _ if !still_installed && reboot_required => i18n::t("msg.uninstalledReboot").to_string(),
+        _ if !still_installed => i18n::t("msg.uninstalled").to_string(),
+        1602 => i18n::t("msg.uninstallCancelled").to_string(),
+        1605 => i18n::t("msg.wixNotInstalled").to_string(),
+        0 => i18n::t("msg.uninstallStillRegistered").to_string(),
+        c => i18n::tf("msg.uninstallExitCode", &[("c", &c.to_string())]),
     };
     Ok(Outcome { exit_code: Some(code), message, still_installed, reboot_required })
 }
@@ -51,11 +52,11 @@ fn build_command(p: &Program, quiet: bool) -> Result<(String, String), String> {
         }
     }
     let cmd = if quiet { p.quiet_uninstall_string.clone().or_else(|| p.uninstall_string.clone()) } else { p.uninstall_string.clone() }
-        .ok_or("This program has no uninstaller registered. Use Force Removal instead.")?;
+        .ok_or(i18n::t("msg.noUninstallerRegistered"))?;
     let (file, mut params) = split_command(&cmd);
     let fp = Path::new(&file);
     if fp.is_absolute() && !fp.exists() {
-        return Err(format!("The uninstaller is missing:\n{file}\n\nUse Force Removal to remove what's left."));
+        return Err(i18n::tf("msg.uninstallerMissing", &[("file", &file)]));
     }
     if quiet && p.quiet_uninstall_string.is_none() {
         let stem = fp.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
@@ -93,28 +94,28 @@ pub fn split_command(cmd: &str) -> (String, String) {
 }
 
 fn remove_appx(p: &Program) -> Result<Outcome, String> {
-    let full = p.package_full_name.as_deref().ok_or("Missing package name.")?;
+    let full = p.package_full_name.as_deref().ok_or(i18n::t("err.missingPackage"))?;
     let pm = windows::Management::Deployment::PackageManager::new().map_err(|e| e.message())?;
     let result = pm
         .RemovePackageAsync(&windows::core::HSTRING::from(full))
         .and_then(|op| op.join())
-        .map_err(|e| format!("Windows could not remove the app: {}", e.message()))?;
+        .map_err(|e| i18n::tf("err.appNotRemoved", &[("e", &e.message())]))?;
     if let Ok(code) = result.ExtendedErrorCode() {
         if code.is_err() {
             let text = result.ErrorText().map(|t| t.to_string()).unwrap_or_default();
             return Err(if text.is_empty() { code.message() } else { text });
         }
     }
-    Ok(Outcome { exit_code: Some(0), message: "App removed.".into(), still_installed: false, reboot_required: false })
+    Ok(Outcome { exit_code: Some(0), message: i18n::t("msg.appRemoved").into(), still_installed: false, reboot_required: false })
 }
 
 /// Before a forced removal: kill processes running from the program's folders and stop its services.
 pub fn prepare_force(p: &Program) -> Vec<String> {
     let dirs = leftovers::install_dirs(p);
-    let mut actions: Vec<String> = winproc::kill_in_dirs(&dirs).into_iter().map(|path| format!("Closed {path}")).collect();
+    let mut actions: Vec<String> = winproc::kill_in_dirs(&dirs).into_iter().map(|path| i18n::tf("msg.closed", &[("path", &path)])).collect();
     for svc in leftovers::services_in(&dirs) {
         if crate::sysitems::stop_service(&svc) {
-            actions.push(format!("Stopped service {svc}"));
+            actions.push(i18n::tf("msg.stoppedService", &[("svc", &svc)]));
         }
     }
     actions

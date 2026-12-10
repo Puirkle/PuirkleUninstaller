@@ -5,6 +5,7 @@
 //! Read-only. Needs administrator rights (opening `\\.\C:` for reading). Callers fall back to a
 //! normal folder walk when this fails (not elevated, or not NTFS).
 
+use crate::i18n;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 
@@ -75,7 +76,7 @@ impl Raw {
 /// Opens `\\.\D:` and checks it can be read; if not, finds the partition on its physical disk.
 /// Returns the reader and the volume's boot sector.
 fn open_raw(letter: &str) -> Result<(Raw, Vec<u8>), String> {
-    let volume = File::open(format!(r"\\.\{letter}")).map_err(|e| format!("Can't open the volume for fast scanning ({e})."))?;
+    let volume = File::open(format!(r"\\.\{letter}")).map_err(|e| i18n::tf("err.volumeOpen", &[("e", &e.to_string())]))?;
     let mut boot = vec![0u8; 4096];
     let mut raw = Raw { f: volume.try_clone().map_err(|e| e.to_string())?, base: 0 };
     let volume_error = match raw.read_exact_at(0, &mut boot) {
@@ -178,7 +179,7 @@ pub fn read_volume(drive: &str, mut progress: impl FnMut(usize, usize)) -> Resul
     // Boot sector: geometry and where the MFT starts (4 KB read so 4K-sector disks work too).
     let (mut f, boot) = open_raw(letter)?;
     if &boot[3..11] != b"NTFS    " {
-        return Err("Not an NTFS volume.".into());
+        return Err(i18n::t("err.notNtfs").into());
     }
     let sector = u16_at(&boot, 0x0B) as u64;
     let cluster = sector * boot[0x0D] as u64;
@@ -186,7 +187,7 @@ pub fn read_volume(drive: &str, mut progress: impl FnMut(usize, usize)) -> Resul
     let per_record = boot[0x40] as i8;
     let record_size = if per_record < 0 { 1u64 << (-per_record) as u32 } else { per_record as u64 * cluster };
     if sector == 0 || cluster == 0 || record_size < 512 {
-        return Err("Unexpected NTFS geometry.".into());
+        return Err(i18n::t("err.unexpectedGeometry").into());
     }
 
     // Record 0 is the MFT itself; its $DATA run list says where the rest of the MFT lives.
@@ -194,7 +195,7 @@ pub fn read_volume(drive: &str, mut progress: impl FnMut(usize, usize)) -> Resul
         .read_at(mft_lcn * cluster, record_size as usize, sector)
         .map_err(|e| format!("MFT record 0 at {} (sector {sector}, cluster {cluster}, record {record_size}): {e}", mft_lcn * cluster))?;
     if &rec0[0..4] != b"FILE" || !fixup(&mut rec0, sector as usize) {
-        return Err("Couldn't read the MFT.".into());
+        return Err(i18n::t("err.mftRead").into());
     }
     let (mut runs, mut mft_bytes) = (Vec::new(), 0u64);
     let mut a = u16_at(&rec0, 0x14) as usize;
@@ -212,7 +213,7 @@ pub fn read_volume(drive: &str, mut progress: impl FnMut(usize, usize)) -> Resul
         a += len;
     }
     if runs.is_empty() || mft_bytes == 0 {
-        return Err("Couldn't locate the MFT's data.".into());
+        return Err(i18n::t("err.mftData").into());
     }
 
     let total = (mft_bytes / record_size) as usize;

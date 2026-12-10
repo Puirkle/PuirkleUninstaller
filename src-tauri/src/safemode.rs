@@ -8,6 +8,7 @@
 //! We change only the boot menu's "safe boot" flag (the same switch as msconfig's "Safe boot"
 //! checkbox) and ask Windows to restart. We never touch the antivirus's own protection.
 
+use crate::i18n;
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CLEANBOOT};
@@ -55,15 +56,15 @@ pub fn clear_on_startup() {
 /// rights. The flag is one-off in spirit: the app clears it as soon as it next opens in Safe Mode.
 pub fn restart_into_safe_mode() -> Result<(), String> {
     if in_safe_mode() {
-        return Err("You're already in Safe Mode.".into());
+        return Err(i18n::t("msg.alreadySafeMode").into());
     }
     if !crate::winproc::is_elevated() {
-        return Err("Restart PuirkleUninstaller as administrator first (it needs admin rights to change the boot option).".into());
+        return Err(i18n::t("msg.needAdminBoot").into());
     }
     set_flag(true);
     if !bcdedit(&["/set", "{current}", "safeboot", "minimal"]) {
         set_flag(false);
-        return Err("Windows didn't allow the boot option to change. You can still reach Safe Mode manually: hold Shift and choose Restart, then Troubleshoot → Advanced options → Startup Settings → Restart → 4.".into());
+        return Err(i18n::t("msg.safeBootRefused").into());
     }
     reboot();
     Ok(())
@@ -73,7 +74,7 @@ pub fn restart_into_safe_mode() -> Result<(), String> {
 pub fn restart_normal() -> Result<(), String> {
     clear_safe_boot();
     if !crate::winproc::is_elevated() {
-        return Err("Restart PuirkleUninstaller as administrator to restart the PC (the boot option has been cleared, so a normal restart will do it too).".into());
+        return Err(i18n::t("msg.needAdminRestart").into());
     }
     reboot();
     Ok(())
@@ -81,7 +82,7 @@ pub fn restart_normal() -> Result<(), String> {
 
 fn reboot() {
     let _ = Command::new("shutdown.exe")
-        .args(["/r", "/t", "0", "/c", "PuirkleUninstaller is restarting Windows."])
+        .args(["/r", "/t", "0", "/c", i18n::t("msg.restarting")])
         .creation_flags(CREATE_NO_WINDOW)
         .spawn();
 }

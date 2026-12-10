@@ -10,6 +10,7 @@
 //! Junctions and symlinks are not followed (no double counting); cloud placeholders (OneDrive
 //! "online-only" files) count as 0, since they don't use the disk.
 
+use crate::i18n;
 use crate::util::wide;
 use serde::Serialize;
 use std::cmp::Reverse;
@@ -451,7 +452,7 @@ fn now_hhmm() -> String {
 pub fn scan(root: &str) -> Result<Summary, String> {
     let root_path = PathBuf::from(root);
     if !root_path.is_dir() {
-        return Err(format!("{root} isn't a folder that can be read."));
+        return Err(i18n::tf("st.cantRead", &[("root", root)]));
     }
     let started = Instant::now();
     CANCEL.store(false, Ordering::SeqCst);
@@ -463,7 +464,7 @@ pub fn scan(root: &str) -> Result<Summary, String> {
     if is_drive {
         set_state(root, State::Scanning);
     }
-    let fast = if is_drive { scan_fast(root, started) } else { Err("Fast scanning works on whole drives.".into()) };
+    let fast = if is_drive { scan_fast(root, started) } else { Err(i18n::t("st.fastWholeDrives").into()) };
     let result = match fast {
         Ok(summary) => Ok(summary),
         Err(why) => scan_walk(root, &root_path, started, Some(why)),
@@ -479,7 +480,7 @@ fn scan_fast(root: &str, started: Instant) -> Result<Summary, String> {
     let vol = crate::mft::read_volume(root, |done, total| {
         FILES.store(done as u64, Ordering::Relaxed);
         if let Ok(mut c) = CURRENT.lock() {
-            *c = format!("Reading the drive's file table… {}%", done * 100 / total.max(1));
+            *c = i18n::tf("st.readingTable", &[("pct", &(done * 100 / total.max(1)).to_string())]);
         }
     })?;
     let n = vol.in_use.len();
@@ -648,7 +649,7 @@ fn walk(b: &mut Builder, dir: &Path, parent: u32) -> (u32, u64, u64) {
 fn scan_walk(root: &str, root_path: &Path, started: Instant, fast_unavailable: Option<String>) -> Result<Summary, String> {
     let mut root_files = Vec::new();
     let mut top_dirs = Vec::new();
-    let rd = std::fs::read_dir(root_path).map_err(|e| format!("Couldn't read {root}: {e}"))?;
+    let rd = std::fs::read_dir(root_path).map_err(|e| i18n::tf("st.couldntRead", &[("root", root), ("e", &e.to_string())]))?;
     for e in rd.filter_map(Result::ok) {
         let Ok(ft) = e.file_type() else { continue };
         if ft.is_symlink() {
@@ -716,7 +717,7 @@ fn scan_walk(root: &str, root_path: &Path, started: Instant, fast_unavailable: O
 /// Folders and big files directly inside `path`, largest first, plus one "smaller files" entry.
 pub fn children(path: &str) -> Result<Vec<Entry>, String> {
     with_tree(path, |tree| {
-        let id = tree.find_dir(path).ok_or("That folder isn't part of the last scan.")?;
+        let id = tree.find_dir(path).ok_or(i18n::t("st.notInScan"))?;
         let d = tree.dirs[id as usize];
         let dpath = tree.dir_path(id);
         let mut out = Vec::new();
@@ -755,7 +756,7 @@ pub fn children(path: &str) -> Result<Vec<Entry>, String> {
         out.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
         Ok(out)
     })
-    .unwrap_or_else(|| Err("Scan this drive first.".into()))
+    .unwrap_or_else(|| Err(i18n::t("err.scanFirst").into()))
 }
 
 /// The biggest files anywhere in the scan of `root`.
@@ -918,11 +919,11 @@ pub fn largest_folders(root: &str, limit: usize) -> Vec<Entry> {
 /// Program Files, user folders, drive roots and other protected places.
 pub fn recycle(path: &str) -> Result<u64, String> {
     if crate::leftovers::is_protected_path(path) {
-        return Err("That's a protected Windows or user folder, so PuirkleUninstaller won't delete it.".into());
+        return Err(i18n::t("st.protectedDelete").into());
     }
     let p = Path::new(path);
     if !p.exists() {
-        return Err(format!("{path} no longer exists."));
+        return Err(i18n::tf("st.gone", &[("path", path)]));
     }
     let known = with_tree(path, |t| {
         t.find_rec(path).map(|r| {
@@ -932,7 +933,7 @@ pub fn recycle(path: &str) -> Result<u64, String> {
     })
     .flatten();
     let size = known.unwrap_or_else(|| if p.is_file() { p.metadata().map(|m| m.len()).unwrap_or(0) } else { crate::util::dir_size(p) });
-    trash::delete(p).map_err(|e| format!("Couldn't move it to the Recycle Bin: {e}"))?;
+    trash::delete(p).map_err(|e| i18n::tf("st.recycleFailed", &[("e", &e.to_string())]))?;
     forget(path, size);
     Ok(size)
 }

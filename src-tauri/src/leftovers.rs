@@ -9,6 +9,7 @@
 //! Safety rules: system and user-profile folders are never reported, nothing that belongs to
 //! another installed program (shares its install folder, or its name) is reported as safe.
 
+use crate::i18n;
 use crate::programs::{self, Program};
 use crate::reg;
 use crate::uninstall::split_command;
@@ -562,9 +563,9 @@ impl Ctx {
         }
         if let Some(k) = self.kw.iter().find(|k| **k == n) {
             if self.foreign_kw.contains(&n) {
-                return Some(("low", "Named after the program, but another installed program uses this name too".into()));
+                return Some(("low", i18n::t("lo.nameAfterProgramShared").into()));
             }
-            return Some((if k.len() >= 4 { "high" } else { "medium" }, "Named after the program".into()));
+            return Some((if k.len() >= 4 { "high" } else { "medium" }, i18n::t("lo.nameAfterProgram").into()));
         }
         // Reverse-DNS app identifiers used by Tauri/Electron/.NET apps, e.g. "com.vendor.product".
         let segments: Vec<&str> = raw.split('.').collect();
@@ -573,22 +574,22 @@ impl Ctx {
             let owned_by_other = self.foreign_kw.contains(&last) || self.foreign_weak.contains(&last);
             if last.len() >= 4 && !owned_by_other {
                 if self.kw.contains(&last) {
-                    return Some(("high", "App identifier named after the program".into()));
+                    return Some(("high", i18n::t("lo.appIdentifierWhole").into()));
                 }
                 if self.weak.contains(&last) {
-                    return Some(("medium", "App identifier named after part of the program's name".into()));
+                    return Some(("medium", i18n::t("lo.appIdentifierPart").into()));
                 }
             }
         }
         let (matched_len, reason) = if let Some(k) = self.kw.iter().filter(|k| k.len() >= 5 && n.starts_with(k.as_str())).max_by_key(|k| k.len()) {
-            (k.len(), "Name starts with the program's name")
+            (k.len(), i18n::t("lo.namePrefix"))
         } else if self.weak.contains(&n) {
-            (n.len(), "Named after part of the program's name")
+            (n.len(), i18n::t("lo.nameAfterPart"))
         } else if let Some((f, shared)) = self.family.filter(|(f, _)| f.prefixes.iter().any(|x| n.starts_with(x))) {
             return Some(if shared {
-                ("low", format!("Made by {} programs, and another {} program is still installed", f.vendor, f.vendor))
+                ("low", i18n::tf("lo.vendorLow", &[("vendor", f.vendor)]))
             } else {
-                ("medium", format!("Made by {} programs", f.vendor))
+                ("medium", i18n::tf("lo.vendorMedium", &[("vendor", f.vendor)]))
             });
         } else {
             return None;
@@ -601,7 +602,7 @@ impl Ctx {
             .chain(self.foreign_weak.iter())
             .any(|f| *f == n || (f.len() > matched_len && f.len() >= 5 && (n.starts_with(f.as_str()) || f.starts_with(n.as_str()))));
         if collides {
-            return Some(("low", format!("{reason}, but it looks like it belongs to another installed program")));
+            return Some(("low", i18n::tf("lo.otherProgram", &[("reason", reason)])));
         }
         Some(("medium", reason.into()))
     }
@@ -681,10 +682,10 @@ impl Ctx {
         for d in self.dirs.clone() {
             let p = PathBuf::from(self.dir_names.get(&d).unwrap_or(&d));
             if p.is_dir() {
-                self.add_path("folder", &p, "high", "Installation folder".into());
+                self.add_path("folder", &p, "high", i18n::t("lo.installFolder").into());
             } else if p.is_file() {
                 // A single-file portable app: the exe is the whole program.
-                self.add_path("file", &p, "high", "The program's executable".into());
+                self.add_path("file", &p, "high", i18n::t("lo.programExe").into());
             }
         }
     }
@@ -737,7 +738,7 @@ impl Ctx {
                     if is_drive_root {
                         // A folder at a drive root may just as well be the user's own files.
                         let conf = if conf == "high" { "medium" } else { conf };
-                        self.add_path("folder", &e.path(), conf, format!("{why}, at the root of a drive (could be your own files)"));
+                        self.add_path("folder", &e.path(), conf, i18n::tf("lo.driveRoot", &[("why", &why)]));
                         continue;
                     }
                     if conf == "high" && is_program_root {
@@ -770,7 +771,7 @@ impl Ctx {
                     .and_then(|l| l.split('"').nth(3))
                     .unwrap_or("");
                 if !game.is_empty() && installdir == game {
-                    self.push("file", e.path().to_string_lossy().into_owned(), None, None, "high", "Steam's install record for this game".into());
+                    self.push("file", e.path().to_string_lossy().into_owned(), None, None, "high", i18n::t("lo.steamRecord").into());
                 }
             }
         }
@@ -792,17 +793,17 @@ impl Ctx {
                 if conf == "high" && *is_dir && is_program_root {
                     self.promote(path);
                 }
-                self.add_path(if *is_dir { "folder" } else { "file" }, path, conf, format!("{why} (in the {publisher} folder)"));
+                self.add_path(if *is_dir { "folder" } else { "file" }, path, conf, i18n::tf("lo.withPublisher", &[("why", &why), ("publisher", publisher)]));
             }
         }
         let alone = !self.foreign_pubs.contains(&normalize(publisher));
         if children.is_empty() {
-            self.add_path("folder", dir, "medium", "Empty folder named after the publisher".into());
+            self.add_path("folder", dir, "medium", i18n::t("lo.emptyPublisherFolder").into());
         } else if matched == children.len() {
             let conf = if all_high && alone { "high" } else { "medium" };
-            self.add_path("folder", dir, conf, "Publisher folder that only contains this program's data".into());
+            self.add_path("folder", dir, conf, i18n::t("lo.publisherFolderData").into());
         } else if matched == 0 && alone {
-            self.add_path("folder", dir, "medium", "Named after the publisher; no other programs from this publisher are installed".into());
+            self.add_path("folder", dir, "medium", i18n::t("lo.publisherFolderEmpty").into());
         }
     }
 
@@ -828,7 +829,7 @@ impl Ctx {
                 if e.file_type().is_dir() {
                     if is_start_menu && e.depth() == 1 {
                         if let Some((conf, why)) = self.match_name(&name) {
-                            self.add_path("folder", e.path(), conf, format!("Start Menu folder: {why}"));
+                            self.add_path("folder", e.path(), conf, i18n::tf("lo.startMenuFolder", &[("why", &why)]));
                         }
                     }
                     continue;
@@ -838,12 +839,12 @@ impl Ctx {
                     continue;
                 }
                 if self.file_hit(e.path()) {
-                    self.add_path("shortcut", e.path(), "high", "Shortcut to the program".into());
+                    self.add_path("shortcut", e.path(), "high", i18n::t("lo.shortcutToProgram").into());
                 } else if let Some((conf, _)) = self.match_name(&name[..name.len() - 4]) {
                     // Without install-path evidence a same-named shortcut is only a medium guess,
                     // unless we have no install path at all and its target is gone.
                     let conf = if conf == "high" && self.dirs.is_empty() { "high" } else { "medium" };
-                    self.add_path("shortcut", e.path(), conf, "Shortcut named after the program".into());
+                    self.add_path("shortcut", e.path(), conf, i18n::t("lo.shortcutNamed").into());
                 }
             }
         }
@@ -862,9 +863,9 @@ impl Ctx {
             }
             let file_name = e.file_name().to_string_lossy().into_owned();
             let (conf, reason) = if self.file_hit(e.path()) {
-                ("high", "Scheduled task runs a program from the install folder".to_string())
+                ("high", i18n::t("lo.taskRuns").to_string())
             } else if self.match_name(&file_name).is_some_and(|(c, _)| c == "high") {
-                ("medium", "Scheduled task named after the program".to_string())
+                ("medium", i18n::t("lo.taskNamed").to_string())
             } else {
                 continue;
             };
@@ -876,7 +877,7 @@ impl Ctx {
         let (Some(local), Some(fam)) = (env_dir("LOCALAPPDATA"), &p.package_family_name) else { return };
         let data = local.join("Packages").join(fam);
         if data.is_dir() {
-            self.add_path("folder", &data, "high", "App data folder of the Store app".into());
+            self.add_path("folder", &data, "high", i18n::t("lo.appDataFolder").into());
         }
     }
 
@@ -893,7 +894,7 @@ impl Ctx {
                 }
                 let full = format!("{base_path}\\{name}");
                 if let Some((conf, why)) = self.match_name(&name) {
-                    self.add_key(&full, conf, format!("Settings key: {why}"));
+                    self.add_key(&full, conf, i18n::tf("lo.settingsKey", &[("why", &why)]));
                     continue;
                 }
                 if !self.is_publisher(&name) {
@@ -906,14 +907,14 @@ impl Ctx {
                 for c in &children {
                     if let Some((conf, why)) = self.match_name(c) {
                         matched += 1;
-                        self.add_key(&format!("{full}\\{c}"), conf, format!("Settings key: {why} (under {name})"));
+                        self.add_key(&format!("{full}\\{c}"), conf, i18n::tf("lo.settingsKeyUnder", &[("why", &why), ("name", &name)]));
                     }
                 }
                 let alone = !self.foreign_pubs.contains(&normalize(&name));
                 if !has_values && matched == children.len() {
-                    self.add_key(&full, if alone { "high" } else { "medium" }, "Publisher key that only holds this program's settings");
+                    self.add_key(&full, if alone { "high" } else { "medium" }, i18n::t("lo.publisherKeyData"));
                 } else if matched == 0 && alone {
-                    self.add_key(&full, "medium", "Publisher key; no other programs from this publisher are installed");
+                    self.add_key(&full, "medium", i18n::t("lo.publisherKeyEmpty"));
                 }
             }
         }
@@ -922,7 +923,7 @@ impl Ctx {
     fn scan_uninstall_entry(&mut self, p: &Program, force: bool) {
         if let Some(k) = &p.registry_key {
             if reg::exists(k) {
-                let why = if force { "Programs & Features entry" } else { "Programs & Features entry left behind" };
+                let why = i18n::t(if force { "lo.programsFeatures" } else { "lo.programsFeaturesLeft" });
                 self.add_key(k, "high", why);
             }
         }
@@ -939,7 +940,7 @@ impl Ctx {
             format!(r"HKCU\Software\Microsoft\Installer\Features\{packed}"),
         ] {
             if reg::exists(&k) {
-                self.add_key(&k, "high", "Windows Installer registration");
+                self.add_key(&k, "high", i18n::t("lo.installerRegistration"));
             }
         }
     }
@@ -954,7 +955,7 @@ impl Ctx {
             for name in reg::subkeys(&key) {
                 let Ok(sub) = key.open_subkey(&name) else { continue };
                 if self.text_hit(&reg::all_text(&sub)) {
-                    self.add_key(&format!("{base}\\{name}"), "high", "Registers the program's executable");
+                    self.add_key(&format!("{base}\\{name}"), "high", i18n::t("lo.exeRegisters"));
                 }
             }
         }
@@ -979,12 +980,12 @@ impl Ctx {
                 let Some(data) = reg::text(&val) else { continue };
                 let lower = expand_env(&data).to_lowercase();
                 if self.text_hit(&lower) {
-                    self.add_value(k, &vname, "high", "Starts automatically with Windows");
+                    self.add_value(k, &vname, "high", i18n::t("lo.startupRuns"));
                     flagged.push(vname);
                 } else if self.match_name(&vname).is_some_and(|(c, _)| c == "high") {
                     let (exe, _) = split_command(&data);
                     if exe.contains('\\') && !Path::new(&exe).exists() {
-                        self.add_value(k, &vname, "medium", "Startup entry named after the program; its target no longer exists");
+                        self.add_value(k, &vname, "medium", i18n::t("lo.startupEntry"));
                         flagged.push(vname);
                     }
                 }
@@ -996,7 +997,7 @@ impl Ctx {
                 let Some(key) = reg::open(&k) else { continue };
                 for v in &flagged {
                     if key.get_raw_value(v).is_ok() {
-                        self.add_value(&k, v, "high", "Startup approval setting for a removed startup entry");
+                        self.add_value(&k, v, "high", i18n::t("lo.startupApproval"));
                     }
                 }
             }
@@ -1006,7 +1007,7 @@ impl Ctx {
     fn scan_services(&mut self) {
         let base = r"HKLM\SYSTEM\CurrentControlSet\Services";
         for name in services_in(&self.dirs) {
-            self.push("service", format!("{base}\\{name}"), None, Some(name), "high", "Windows service runs from the install folder".into());
+            self.push("service", format!("{base}\\{name}"), None, Some(name), "high", i18n::t("lo.windowsService").into());
         }
     }
 
@@ -1028,7 +1029,7 @@ impl Ctx {
                     }
                     if !t.is_empty() && self.text_hit(&expand_env(&t).to_lowercase()) {
                         clsids.insert(id.to_lowercase());
-                        self.add_key(&format!("{clsid_base}\\{id}"), "high", "COM component from the install folder");
+                        self.add_key(&format!("{clsid_base}\\{id}"), "high", i18n::t("lo.comComponent"));
                     }
                 }
             }
@@ -1048,14 +1049,14 @@ impl Ctx {
                     .collect::<Vec<_>>()
                     .join(" ");
                 if !t.is_empty() && self.text_hit(&expand_env(&t).to_lowercase()) {
-                    self.add_key(&format!("{base}\\{name}"), "high", "File type or link protocol handled by the program");
+                    self.add_key(&format!("{base}\\{name}"), "high", i18n::t("lo.fileType"));
                 }
             }
             if let Ok(apps) = bk.open_subkey("Applications") {
                 for name in reg::subkeys(&apps) {
                     let Ok(sub) = apps.open_subkey(&name) else { continue };
                     if reg::default_of(&sub, r"shell\open\command").is_some_and(|t| self.text_hit(&expand_env(&t).to_lowercase())) {
-                        self.add_key(&format!("{base}\\Applications\\{name}"), "high", "\"Open with\" registration");
+                        self.add_key(&format!("{base}\\Applications\\{name}"), "high", i18n::t("lo.openWith"));
                     }
                 }
             }
@@ -1067,7 +1068,7 @@ impl Ctx {
                     let Ok(vk) = shell.open_subkey(&verb) else { continue };
                     let t = format!("{} {}", reg::default_of(&vk, "command").unwrap_or_default(), reg::string(&vk, "Icon").unwrap_or_default());
                     if self.text_hit(&expand_env(&t).to_lowercase()) {
-                        self.add_key(&format!("{shell_path}\\{verb}"), "high", "Explorer context-menu entry");
+                        self.add_key(&format!("{shell_path}\\{verb}"), "high", i18n::t("lo.ctxMenuEntry"));
                     }
                 }
             }
@@ -1084,7 +1085,7 @@ impl Ctx {
                     for h in reg::subkeys(&k) {
                         let val = k.open_subkey(&h).ok().and_then(|s| reg::string(&s, "")).unwrap_or_default().to_lowercase();
                         if clsids.contains(&val) || clsids.contains(&h.to_lowercase()) {
-                            self.add_key(&format!("{path}\\{h}"), "high", "Shell extension registration");
+                            self.add_key(&format!("{path}\\{h}"), "high", i18n::t("lo.shellExtension"));
                         }
                     }
                 }
@@ -1099,7 +1100,7 @@ impl Ctx {
             let Some(data) = reg::text(&val) else { continue };
             if self.text_hit(&expand_env(&data).to_lowercase()) {
                 let rule = data.split('|').find_map(|s| s.strip_prefix("Name=")).unwrap_or("").to_string();
-                let why = if rule.is_empty() || rule.starts_with('@') { "Firewall rule".to_string() } else { format!("Firewall rule \"{rule}\"") };
+                let why = if rule.is_empty() || rule.starts_with('@') { i18n::t("lo.firewallRule").to_string() } else { i18n::tf("lo.firewallRuleNamed", &[("rule", &rule)]) };
                 self.add_value(k, &vname, "high", why);
             }
         }
@@ -1108,12 +1109,12 @@ impl Ctx {
     /// Windows keeps value names that are full paths to programs it has seen.
     fn scan_traces(&mut self) {
         let keys = [
-            (r"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache", "Explorer name cache entry"),
-            (r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Compatibility Assistant\Store", "Compatibility Assistant record"),
-            (r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers", "Compatibility setting"),
+            (r"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache", i18n::t("lo.msiNameCache")),
+            (r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Compatibility Assistant\Store", i18n::t("lo.compatAssistant")),
+            (r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers", i18n::t("lo.compatSetting")),
             (r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers", "Compatibility setting"),
-            (r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\Folders", "Windows Installer folder record"),
-            (r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\SharedDLLs", "Shared DLL reference"),
+            (r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\Folders", i18n::t("lo.installerFolderRecord")),
+            (r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\SharedDLLs", i18n::t("lo.sharedDll")),
             (r"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\SharedDLLs", "Shared DLL reference"),
         ];
         for (k, why) in keys {

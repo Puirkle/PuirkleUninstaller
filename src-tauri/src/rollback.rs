@@ -3,6 +3,7 @@
 //! registry values (exact data), scheduled tasks
 //! (their XML) and files moved to the Recycle Bin. Restoring puts all of it back.
 
+use crate::i18n;
 use crate::regbackup::reg_type;
 use crate::{cleanup, reg};
 use base64::Engine;
@@ -118,7 +119,7 @@ fn load(dir: &Path) -> Option<Manifest> {
         .map(|p| RegEntry::key(&reg_file_key(p).unwrap_or_default(), p.file_name().unwrap().to_string_lossy().into_owned()))
         .collect();
     Some(Manifest {
-        program: "Earlier cleanup".into(),
+        program: i18n::t("rb.earlierCleanup").into(),
         created_at: dir.file_name().map(|n| n.to_string_lossy().replacen('_', " ", 1).replace('-', ":")).unwrap_or_default(),
         registry,
         ..Default::default()
@@ -168,19 +169,19 @@ pub fn list() -> Vec<Session> {
 
 fn session_dir(id: &str) -> Result<PathBuf, String> {
     if id.is_empty() || id.contains(['\\', '/', ':']) || id.contains("..") {
-        return Err("Invalid backup id.".into());
+        return Err(i18n::t("rb.invalidId").into());
     }
     let dir = cleanup::backup_root().join(id);
     if dir.is_dir() {
         Ok(dir)
     } else {
-        Err("That backup no longer exists.".into())
+        Err(i18n::t("rb.noBackup").into())
     }
 }
 
 pub fn restore(id: &str) -> Result<RestoreReport, String> {
     let dir = session_dir(id)?;
-    let mut m = load(&dir).ok_or("This backup has nothing to restore.")?;
+    let mut m = load(&dir).ok_or(i18n::t("rb.nothingToRestore"))?;
     let mut restored = 0;
     let mut failed = Vec::new();
 
@@ -201,13 +202,13 @@ pub fn restore(id: &str) -> Result<RestoreReport, String> {
             .and_then(|(key, _)| key.set_raw_value(name, &RegValue { bytes, vtype: reg_type(vtype) }));
         match r {
             Ok(()) => restored += 1,
-            Err(err) => failed.push(format!("{} → {name}: {err}", e.path)),
+            Err(err) => failed.push(i18n::tf("rb.valueFailed", &[("path", &e.path), ("name", name), ("err", &err.to_string())])),
         }
     }
     for t in &m.tasks {
         match crate::sysitems::register_task(&t.name, &dir.join(&t.file)) {
             Ok(()) => restored += 1,
-            Err(err) => failed.push(format!("Task {}: {err}", t.name)),
+            Err(err) => failed.push(i18n::tf("rb.taskFailed", &[("path", &t.name), ("err", &err.to_string())])),
         }
     }
     if !m.files.is_empty() {
@@ -225,14 +226,14 @@ pub fn restore(id: &str) -> Result<RestoreReport, String> {
 fn restore_files(paths: &[String]) -> (usize, Vec<String>) {
     let items = match trash::os_limited::list() {
         Ok(items) => items,
-        Err(e) => return (0, vec![format!("Could not read the Recycle Bin: {e}")]),
+        Err(e) => return (0, vec![i18n::tf("rb.couldNotRead", &[("e", &e.to_string())])]),
     };
     let mut picked = Vec::new();
     let mut failed = Vec::new();
     for p in paths {
         let want = p.to_lowercase();
         if Path::new(p).exists() {
-            failed.push(format!("{p}: something already exists there, so it was left in the Recycle Bin"));
+            failed.push(i18n::tf("rb.exists", &[("p", p)]));
             continue;
         }
         let best = items
@@ -241,7 +242,7 @@ fn restore_files(paths: &[String]) -> (usize, Vec<String>) {
             .max_by_key(|it| it.time_deleted);
         match best {
             Some(it) => picked.push(it.clone()),
-            None => failed.push(format!("{p}: not in the Recycle Bin any more (it may have been emptied)")),
+            None => failed.push(i18n::tf("rb.gone", &[("p", p)])),
         }
     }
     let n = picked.len();
@@ -251,7 +252,7 @@ fn restore_files(paths: &[String]) -> (usize, Vec<String>) {
     match trash::os_limited::restore_all(picked) {
         Ok(()) => (n, failed),
         Err(e) => {
-            failed.push(format!("Restoring from the Recycle Bin failed: {e}"));
+            failed.push(i18n::tf("rb.recycleFailed", &[("e", &e.to_string())]));
             (0, failed)
         }
     }
