@@ -114,6 +114,16 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 .update-notes { max-height: 220px; overflow-y: auto; }
 .version-line { display: flex; align-items: center; justify-content: space-between; padding: 0 0 0 10px; font-size: 11.5px; color: var(--text-3); }
 .version-line .link-btn { padding: 4px 8px; font-size: 11.5px; }
+.lang-line { padding: 0 0 0 10px; }
+.lang-select {
+  appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--text-2);
+  font: inherit; font-size: 11.5px; padding: 4px 22px 4px 8px; border-radius: 7px; cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 12px) 52%, calc(100% - 8px) 52%;
+  background-size: 4px 4px, 4px 4px; background-repeat: no-repeat;
+}
+.lang-select:hover { color: var(--text); border-color: var(--text-3); }
+.lang-select:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .link-btn { display: flex; align-items: center; gap: 8px; border: 0; background: none; color: var(--text-2); padding: 6px 10px; border-radius: 8px; cursor: pointer; font-size: 12px; }
 .link-btn:hover { color: var(--text); background: var(--row-hover); }
 

@@ -1,5 +1,6 @@
 //! Win32 process helpers: elevation, launching uninstallers and waiting on their whole process tree.
 
+use crate::i18n;
 use crate::util::{from_wide, wide};
 use std::collections::HashSet;
 use std::ffi::c_void;
@@ -137,9 +138,9 @@ fn exec_info(verb: &[u16], file: &[u16], params: &[u16], mask: u32) -> SHELLEXEC
 fn launch_error() -> String {
     let err = unsafe { GetLastError() };
     if err == ERROR_CANCELLED {
-        "The administrator prompt was cancelled.".into()
+        i18n::t("msg.promptCancelled").into()
     } else {
-        format!("Windows could not start it (error {err}).")
+        i18n::tf("err.winStart", &[("e", &err.to_string())])
     }
 }
 
@@ -204,7 +205,7 @@ pub fn run_and_wait(file: &str, params: &str) -> Result<u32, String> {
     let (v, f, p) = (wide(""), wide(file), wide(params));
     let mut sei = exec_info(&v, &f, &p, SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC);
     if unsafe { ShellExecuteExW(&mut sei) } == 0 {
-        return Err(format!("Could not start the uninstaller: {}", launch_error()));
+        return Err(i18n::tf("err.startUninstaller", &[("e", &launch_error())]));
     }
     if sei.hProcess.is_null() {
         return Ok(0);

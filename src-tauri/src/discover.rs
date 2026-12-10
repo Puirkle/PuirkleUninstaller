@@ -2,6 +2,7 @@
 //! copied games, Steam library games, leftovers of programs whose uninstall entry is gone.
 //! Looks at every fixed drive: drive roots, Program Files folders, game containers and Steam libraries.
 
+use crate::i18n;
 use crate::leftovers;
 use crate::programs::{self, Program};
 use crate::util::{date_from_system_time, fixed_drives, from_wide, normalize, wide};
@@ -293,7 +294,7 @@ impl Finder<'_> {
             // once none of that vendor's programs is installed.
             if let Some(vendor) = leftovers::family_folder(&leaf(&dir)) {
                 if !self.families.contains(&vendor) {
-                    let title = format!("{} ({vendor} leftover)", leaf(&dir));
+                    let title = i18n::tf("discover.leftover", &[("folder", &leaf(&dir)), ("vendor", vendor)]);
                     let mut p = make_program(&dir, None, Some(title), "Leftover");
                     p.publisher = Some(vendor.to_string());
                     self.found.push(p);

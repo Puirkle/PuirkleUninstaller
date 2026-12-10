@@ -2,6 +2,7 @@
 //! Recycle Bin when possible; locked files are scheduled for deletion on reboot. Everything that
 //! can be undone is recorded in the session's manifest (see `rollback`).
 
+use crate::i18n;
 use crate::leftovers::Leftover;
 use crate::rollback::{self, Manifest, RegEntry, TaskEntry};
 use crate::util::{env_dir, wide};
@@ -50,13 +51,13 @@ impl Backup {
         if !self.exported.insert(key.to_lowercase()) {
             return Ok(String::new());
         }
-        std::fs::create_dir_all(&self.dir).map_err(|e| format!("Could not create the backup folder: {e}"))?;
+        std::fs::create_dir_all(&self.dir).map_err(|e| i18n::tf("clean.backupFolderFailed", &[("e", &e.to_string())]))?;
         match crate::regbackup::export(key, &self.dir.join(&name)) {
             Ok(()) => {
                 self.count += 1;
                 Ok(name)
             }
-            Err(_) => Err("Could not back up this registry key, so it was left untouched.".into()),
+            Err(_) => Err(i18n::t("clean.backupKeyFailed").into()),
         }
     }
 
@@ -79,7 +80,7 @@ fn result(id: &str, r: Result<bool, String>) -> ItemResult {
         Ok(pending) => ItemResult {
             id: id.into(),
             ok: true,
-            message: pending.then(|| "In use; it will be deleted when Windows restarts.".into()),
+            message: pending.then(|| i18n::t("clean.inUse").into()),
             pending_reboot: pending,
         },
         Err(e) => ItemResult { id: id.into(), ok: false, message: Some(e), pending_reboot: false },
@@ -88,7 +89,7 @@ fn result(id: &str, r: Result<bool, String>) -> ItemResult {
 
 fn access_hint(e: std::io::Error) -> String {
     if e.kind() == std::io::ErrorKind::PermissionDenied {
-        "Access denied. Restart PuirkleUninstaller as administrator and try again.".into()
+        i18n::t("clean.accessDenied").into()
     } else {
         e.to_string()
     }
@@ -151,7 +152,7 @@ pub fn delete(items: Vec<Leftover>, recycle: bool, program: String) -> Report {
 }
 
 fn delete_service(it: &Leftover, backup: &mut Backup) -> Result<bool, String> {
-    let name = it.name.as_deref().ok_or("Missing service name.")?;
+    let name = it.name.as_deref().ok_or(i18n::t("clean.missingService"))?;
     if !reg::exists(&it.path) {
         return Ok(false);
     }
@@ -172,7 +173,7 @@ fn delete_service(it: &Leftover, backup: &mut Backup) -> Result<bool, String> {
 }
 
 fn delete_task(it: &Leftover, backup: &mut Backup) -> Result<bool, String> {
-    let name = it.name.as_deref().ok_or("Missing task name.")?;
+    let name = it.name.as_deref().ok_or(i18n::t("clean.missingTask"))?;
     // Keep the task definition so it can be re-created on rollback.
     let saved = match std::fs::read(&it.path) {
         Ok(xml) => {
@@ -193,7 +194,7 @@ fn delete_task(it: &Leftover, backup: &mut Backup) -> Result<bool, String> {
 }
 
 fn delete_value(it: &Leftover, backup: &mut Backup) -> Result<bool, String> {
-    let value = it.value_name.as_deref().ok_or("Missing value name.")?;
+    let value = it.value_name.as_deref().ok_or(i18n::t("clean.missingValue"))?;
     let (root, sub) = reg::split(&it.path);
     let Ok(key) = reg::hive(root).open_subkey_with_flags(sub, winreg::enums::KEY_SET_VALUE | winreg::enums::KEY_QUERY_VALUE) else {
         if reg::exists(&it.path) {

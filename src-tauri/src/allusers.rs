@@ -5,6 +5,7 @@
 //! `HKU\<sid>` while they are signed in; otherwise we load `NTUSER.DAT` from the profile folder
 //! with RegLoadKey, read it, and unload it again. Loading hives needs administrator rights.
 
+use crate::i18n;
 use crate::programs::Program;
 use std::collections::HashMap;
 use std::path::Path;
@@ -19,7 +20,7 @@ pub struct UserProfile {
 
 /// The account running this process, e.g. "Alice".
 pub fn current_user() -> String {
-    std::env::var("USERNAME").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "This user".into())
+    std::env::var("USERNAME").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| i18n::t("user.thisUser").into())
 }
 
 /// SID of the account running this process, so we can skip reloading our own hive.

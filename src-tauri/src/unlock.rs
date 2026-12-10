@@ -6,6 +6,7 @@
 //! Deletion uses backup/restore rights, so permissions and the read-only flag don't stop it, and
 //! anything still in use (such as a loaded registry hive) is deleted when Windows restarts.
 
+use crate::i18n;
 use crate::util::{from_wide, wide};
 use serde::Serialize;
 use std::mem::{size_of, zeroed};
@@ -62,7 +63,7 @@ impl Session {
         let mut key = [0u16; CCH_RM_SESSION_KEY as usize + 1];
         let r = unsafe { RmStartSession(&mut handle, 0, key.as_mut_ptr()) };
         if r != ERROR_SUCCESS {
-            return Err(format!("Windows couldn't check which programs use it (error {r})."));
+            return Err(i18n::tf("unlock.checkFailed", &[("code", &r.to_string())]));
         }
         Ok(Session(handle))
     }
@@ -175,10 +176,10 @@ fn locker(i: &RM_PROCESS_INFO) -> Locker {
 
 fn refuse_protected(path: &str) -> Result<(), String> {
     if crate::leftovers::is_protected_path(path) {
-        return Err("That's a protected Windows or user folder, so PuirkleUninstaller won't touch it.".into());
+        return Err(i18n::t("st.protectedTouch").into());
     }
     if !Path::new(path).exists() {
-        return Err(format!("{path} no longer exists."));
+        return Err(i18n::tf("st.gone", &[("path", path)]));
     }
     Ok(())
 }

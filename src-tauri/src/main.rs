@@ -3,6 +3,7 @@
 mod allusers;
 mod cleanup;
 mod discover;
+mod i18n;
 mod icons;
 mod leftovers;
 mod mft;
@@ -37,6 +38,12 @@ where
 async fn list_programs(include_store: bool, all_users: bool) -> Result<Vec<Program>, String> {
     leftovers::invalidate();
     blocking(move || Ok(programs::list_all(include_store, all_users))).await
+}
+
+/// The UI tells us which language to answer in (backend messages, leftover reasons, errors).
+#[tauri::command]
+fn set_language(code: String) {
+    i18n::set(&code);
 }
 
 /// Microsoft Store apps on their own: reading each app's manifest and logo takes a moment, so the
@@ -268,7 +275,7 @@ const RELEASES: &str = "https://github.com/Puirkle/PuirkleUninstaller/releases/"
 fn open_url(url: String) -> Result<(), String> {
     let ours = url.starts_with("https://github.com/Puirkle/PuirkleUninstaller");
     if !ours && !stubborn::is_known_remover_url(&url) {
-        return Err("Refusing to open an unexpected address.".into());
+        return Err(i18n::t("err.refuseAddress").into());
     }
     winproc::shell_execute(Some("open"), &url, "")
 }
@@ -278,7 +285,7 @@ fn open_url(url: String) -> Result<(), String> {
 #[tauri::command]
 async fn install_update(app: tauri::AppHandle, url: String) -> Result<(), String> {
     if !url.starts_with(&format!("{RELEASES}download/")) || !url.to_lowercase().ends_with(".exe") {
-        return Err("Refusing to download an update from an unexpected address.".into());
+        return Err(i18n::t("err.refuseUpdate").into());
     }
     let setup = blocking(move || {
         let dir = std::env::temp_dir().join("PuirkleUninstaller-update");
@@ -287,7 +294,7 @@ async fn install_update(app: tauri::AppHandle, url: String) -> Result<(), String
         let _ = std::fs::remove_file(&file);
         util::download(&url, &file).map_err(|e| format!("Download failed: {e}"))?;
         if std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0) < 100 * 1024 {
-            return Err("The downloaded installer looks incomplete. Try again later.".into());
+            return Err(i18n::t("err.installerIncomplete").into());
         }
         Ok(file)
     })
@@ -328,6 +335,7 @@ fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             list_programs,
+            set_language,
             list_store_programs,
             discover_programs,
             get_icons,

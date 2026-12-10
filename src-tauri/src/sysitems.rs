@@ -2,6 +2,7 @@
 //! Scheduler COM interface) instead of `sc.exe` and `schtasks.exe`, which security products such
 //! as 360 treat as suspicious when a program starts them hidden.
 
+use crate::i18n;
 use crate::util::wide;
 use std::path::Path;
 use std::ptr::null;
@@ -60,8 +61,8 @@ pub fn delete_service(name: &str) -> Result<(), String> {
     .and_then(|r| r);
     match r {
         Ok(()) | Err(ERROR_SERVICE_MARKED_FOR_DELETE) | Err(ERROR_SERVICE_DOES_NOT_EXIST) => Ok(()),
-        Err(ERROR_ACCESS_DENIED) => Err("Access denied. Restart PuirkleUninstaller as administrator to remove services.".into()),
-        Err(code) => Err(format!("Could not delete the service (error {code}).")),
+        Err(ERROR_ACCESS_DENIED) => Err(i18n::t("err.serviceDenied").into()),
+        Err(code) => Err(i18n::tf("err.serviceDelete", &[("code", &code.to_string())])),
     }
 }
 

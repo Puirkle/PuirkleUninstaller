@@ -4,6 +4,7 @@
 //! New backups are a JSON tree with every value's exact type and bytes. Backups made by older
 //! versions are `.reg` exports; those are parsed here and written back the same way.
 
+use crate::i18n;
 use crate::reg;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -107,7 +108,7 @@ pub fn restore(file: &Path) -> Result<(), String> {
         failed += write_node(n)?;
     }
     if failed > 0 {
-        return Err(format!("{failed} value(s) couldn't be written (administrator rights needed for system keys)"));
+        return Err(i18n::tf("err.valuesNotWritten", &[("failed", &failed.to_string())]));
     }
     Ok(())
 }
@@ -269,7 +270,7 @@ pub fn parse_reg(text: &str) -> Result<Vec<Node>, String> {
         let (name, rest) = if let Some(r) = l.strip_prefix('@') {
             (String::new(), r)
         } else if l.starts_with('"') {
-            quoted(l).ok_or_else(|| format!("Unreadable line in backup: {l}"))?
+            quoted(l).ok_or_else(|| i18n::tf("err.unreadableLine", &[("l", l)]))?
         } else {
             continue;
         };
@@ -278,14 +279,14 @@ pub fn parse_reg(text: &str) -> Result<Vec<Node>, String> {
         let (vtype, bytes): (u32, Vec<u8>) = if data == "-" {
             continue;
         } else if data.starts_with('"') {
-            let (s, _) = quoted(data).ok_or_else(|| format!("Unreadable string in backup: {l}"))?;
+            let (s, _) = quoted(data).ok_or_else(|| i18n::tf("err.unreadableString", &[("l", l)]))?;
             (1, s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect())
         } else if let Some(d) = data.strip_prefix("dword:") {
-            (4, u32::from_str_radix(d.trim(), 16).map_err(|_| format!("Bad number in backup: {l}"))?.to_le_bytes().to_vec())
+            (4, u32::from_str_radix(d.trim(), 16).map_err(|_| i18n::tf("err.badNumberInBackup", &[("l", l)]))?.to_le_bytes().to_vec())
         } else if let Some(h) = data.strip_prefix("hex:") {
             (3, hex_bytes(h))
         } else if let Some(h) = data.strip_prefix("hex(") {
-            let (t, h) = h.split_once("):").ok_or_else(|| format!("Unreadable value in backup: {l}"))?;
+            let (t, h) = h.split_once("):").ok_or_else(|| i18n::tf("err.unreadableValue", &[("l", l)]))?;
             (u32::from_str_radix(t, 16).unwrap_or(3), hex_bytes(h))
         } else {
             continue;
